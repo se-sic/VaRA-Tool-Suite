@@ -1,3 +1,5 @@
+"""Overview tables for hidden variability and configuration alternatives."""
+
 import json
 import typing as tp
 from pathlib import Path
@@ -28,7 +30,10 @@ from varats.revision.revisions import get_processed_revisions_files
 from varats.table.table import Table
 from varats.table.table_utils import dataframe_to_table
 from varats.table.tables import TableFormat, TableGenerator
-from varats.tables.hc_latex_table_constants import reformat_project_column
+from varats.tables.hc_latex_table_constants import (
+    reformat_project_column,
+    sort_df_by_project_domains,
+)
 from varats.ts_utils.cli_util import make_cli_option
 from varats.ts_utils.click_param_types import (
     create_multi_case_study_choice,
@@ -39,10 +44,16 @@ from varats.utils.testsuite_utils import TestResult
 
 
 class HiddenVariabilityOverviewTable(Table, table_name="hv_overview"):
+    """Overview of hidden configurability points and how they were filtered."""
 
-    __AUTOMATED_EXCLUSION_REASONS = ["Filename", "Coverage", "Operand"]
+    __AUTOMATED_EXCLUSION_REASONS: tp.ClassVar[list[str]] = [
+        "Filename",
+        "Coverage",
+        "Operand",
+    ]
 
     def tabulate(self, table_format: TableFormat, wrap_table: bool) -> str:
+        """Tabulates the hidden variability overview table."""
         case_studies = get_loaded_paper_config().get_all_case_studies()
 
         table_data = []
@@ -63,8 +74,10 @@ class HiddenVariabilityOverviewTable(Table, table_name="hv_overview"):
 
             report = HiddenConfigurabilityReport(reports[0].full_path())
 
-            if report.get_num_configurability_points(
-            ) == 0 and self.table_kwargs["hide_zero"]:
+            if (
+                report.get_num_configurability_points() == 0
+                and self.table_kwargs["hide_zero"]
+            ):
                 continue
 
             config_points = report.get_hidden_configurability_points()
@@ -74,7 +87,7 @@ class HiddenVariabilityOverviewTable(Table, table_name="hv_overview"):
                 "Total (Unfiltered)": 0,
                 "Filtered (Automated)": 0,
                 "Filtered (Manual)": 0,
-                "Configuration Opportunities": 0
+                "Configuration Opportunities": 0,
             }
 
             for kind in config_points:
@@ -95,7 +108,8 @@ class HiddenVariabilityOverviewTable(Table, table_name="hv_overview"):
                         for reason in self.__AUTOMATED_EXCLUSION_REASONS
                     ):
                         excl_auto += 1
-                    # Manually filtered points have tags like "Excluded (<reason>)"
+                    # Manually filtered points have tags like
+                    # "Excluded (<reason>)"
                     elif any(
                         tag.startswith("Excluded (") and tag.endswith(")")
                         for tag in point.tags
@@ -107,13 +121,14 @@ class HiddenVariabilityOverviewTable(Table, table_name="hv_overview"):
                 new_row["Configuration Opportunities"] += conf_opps
 
                 if self.table_kwargs["per_category"]:
-                    new_row[
-                        kind
-                    ] = f"{len(points)}/{excl_auto}/{excl_manual}/{conf_opps}"
+                    new_row[kind] = (
+                        f"{len(points)}/{excl_auto}/{excl_manual}/{conf_opps}"
+                    )
 
             table_data.append(new_row)
 
-        # Add dummy data for missing case studies to ensure consistent table structure
+        # Add dummy data for missing case studies to ensure consistent table
+        # structure
         _missing_cs = [
             "duckdb",
             "mysql",
@@ -129,13 +144,15 @@ class HiddenVariabilityOverviewTable(Table, table_name="hv_overview"):
 
         for cs in _missing_cs:
             # Add a dummy row for case studies with currently missing data
-            table_data.append({
-                "Case Study": cs,
-                "Total (Unfiltered)": "N/A",
-                "Filtered (Automated)": "N/A",
-                "Filtered (Manual)": "N/A",
-                "Configuration Opportunities": "N/A"
-            })
+            table_data.append(
+                {
+                    "Case Study": cs,
+                    "Total (Unfiltered)": "N/A",
+                    "Filtered (Automated)": "N/A",
+                    "Filtered (Manual)": "N/A",
+                    "Configuration Opportunities": "N/A",
+                }
+            )
 
         df = pd.DataFrame(table_data)
 
@@ -146,17 +163,18 @@ class HiddenVariabilityOverviewTable(Table, table_name="hv_overview"):
                 cs["Case Study"]
                 for cs in table_data
                 if cs["Total (Unfiltered)"] != "N/A"
-            ] + [
+            ]
+            + [
                 cs["Case Study"]
                 for cs in table_data
                 if cs["Total (Unfiltered)"] == "N/A"
             ],
-            ordered=True
+            ordered=True,
         )
-        df.sort_values("Case Study", inplace=True)
+        df = df.sort_values("Case Study")
 
         # Set case study name as index
-        df.set_index("Case Study", inplace=True)
+        df = df.set_index("Case Study")
 
         return dataframe_to_table(df, table_format, wrap_table=wrap_table)
 
@@ -169,18 +187,20 @@ class HiddenVariabilityOverviewTableGenerator(
             "--hide-zero",
             is_flag=True,
             default=False,
-            help="Hide projects with zero hidden configurability points."
+            help="Hide projects with zero hidden configurability points.",
         ),
         make_cli_option(
             "--per-category",
             is_flag=True,
             default=False,
-            help="Show breakdown of hidden configurability points by category."
-        )
-    ]
+            help="Show breakdown of hidden configurability points by category.",
+        ),
+    ],
 ):
+    """Generator for the hidden variability overview table."""
 
-    def generate(self) -> tp.List[Table]:
+    def generate(self) -> list[Table]:
+        """Generates the hidden variability overview table."""
         return [
             HiddenVariabilityOverviewTable(
                 self.table_config, **self.table_kwargs
@@ -189,24 +209,29 @@ class HiddenVariabilityOverviewTableGenerator(
 
 
 class HVProjectOverviewTable(Table, table_name="hv_project_overview"):
+    """Overview of the subject systems used in the hidden variability study."""
+
     __CACHE_ID = "hv_project_overview_table"
 
     def _cache_overview_df(self, project_name: str, df: pd.DataFrame) -> None:
         cache_dataframe(self.__CACHE_ID, project_name, df)
 
-    def _load_cached_overview_df(self, project_name: str) -> pd.DataFrame:
+    def _load_cached_overview_df(
+        self, project_name: str
+    ) -> pd.DataFrame | None:
         dtypes = {
-            "Project": str,
-            "Domain": str,
-            "LOC": int,
-            "|L|": int,
-            "|O|": int,
-            "|S|": int,
+            "Project": "str",
+            "Domain": "str",
+            "LOC": "int64",
+            "|L|": "int64",
+            "|O|": "int64",
+            "|S|": "int64",
         }
 
         return load_cached_df_or_none(self.__CACHE_ID, project_name, dtypes)
 
     def tabulate(self, table_format: TableFormat, wrap_table: bool) -> str:
+        """Tabulates the subject system overview table."""
         case_studies = get_loaded_paper_config().get_all_case_studies()
 
         result_df = pd.DataFrame()
@@ -249,44 +274,52 @@ class HVProjectOverviewTable(Table, table_name="hv_project_overview"):
                         "dune-multidomaingrid",
                         "dune-pdelab",
                         "dune-typetree",
-                        "dune-uggrid"
+                        "dune-uggrid",
                     ]
 
                     for module in dune_submodules:
-                        sm_repo = RepositoryHandle(project_repo.worktree_path / module)
-                        print(f"{calc_repo_loc(sm_repo, 'HEAD')} LOC for {module}")
+                        sm_repo = RepositoryHandle(
+                            project_repo.worktree_path / module
+                        )
+                        print(
+                            f"{calc_repo_loc(sm_repo, 'HEAD')} LOC for {module}"
+                        )
                         locs += calc_repo_loc(sm_repo, "HEAD")
 
-                num_configs = len(cs.get_config_ids_for_revision(cs.revisions[0]))
+                num_configs = len(
+                    cs.get_config_ids_for_revision(cs.revisions[0])
+                )
                 if num_configs == 0:
                     # Just the default configuration
                     num_configs = 1
 
-                num_workloads = len(_PROJECT_WORKLOADS[cs.project_name]) if cs.project_name in _PROJECT_WORKLOADS else 0
+                num_workloads = (
+                    len(_PROJECT_WORKLOADS[cs.project_name])
+                    if cs.project_name in _PROJECT_WORKLOADS
+                    else 0
+                )
 
-                num_metrics = 2 # Manually set
+                num_metrics = 2  # Manually set
                 if cs.project_name == "duckdb":
                     num_metrics = 1
 
                 if cs.project_name == "libzmq":
                     num_metrics = 6
 
-
                 row = {
-                    "Project":
-                        cs.project_name,
-                    "Domain":
-                        cs.project_cls.DOMAIN,
-                    "LOC":
-                        locs,
-                    "|L|":
-                        report.get_num_configurability_points(),
-                    "|O|":
-                        sum([
-                            len(p) for _, p in
-                            report.get_points_with_tag("conf_opp").items()
-                        ]),
-                    "|S|": num_metrics * num_workloads * num_configs
+                    "Project": cs.project_name,
+                    "Domain": cs.project_cls.DOMAIN,
+                    "LOC": locs,
+                    "|L|": report.get_num_configurability_points(),
+                    "|O|": sum(
+                        [
+                            len(p)
+                            for _, p in report.get_points_with_tag(
+                                "conf_opp"
+                            ).items()
+                        ]
+                    ),
+                    "|S|": num_metrics * num_workloads * num_configs,
                 }
                 cs_df = pd.DataFrame([row])
                 self._cache_overview_df(cs.project_name, cs_df)
@@ -294,9 +327,9 @@ class HVProjectOverviewTable(Table, table_name="hv_project_overview"):
 
         df = result_df.reset_index(drop=True)
         # Sort by domain first, then by project name
-        df.sort_values(by=["Domain", "Project"], inplace=True)
+        df = sort_df_by_project_domains(df, "Project", "Domain")
 
-        kwargs = {}
+        kwargs: dict[str, tp.Any] = {}
         style = df.style.hide(axis="index")
         if table_format == TableFormat.LATEX:
             # Format LOC with thousands separator
@@ -304,30 +337,32 @@ class HVProjectOverviewTable(Table, table_name="hv_project_overview"):
             df["|L|"] = df["|L|"].apply(lambda x: f"{x:,}".replace(",", r"\,"))
 
             # Rename domain for HyTeg
-            df["Domain"] = df["Domain"].replace({
-                "High Performance Application": "HPC"
-            })
+            df["Domain"] = df["Domain"].replace(
+                {"High Performance Application": "HPC"}
+            )
 
             # Wrap project names in \textsc{}
             df = reformat_project_column(df, column_name="Project")
 
             # Rename columns for LaTeX
-            df = df.rename(columns={
-                "Project": "Project",
-                "Domain": "Domain",
-                "LOC": "LOC",
-                "|L|": r"$|\symCanLocs{}|$",
-                "|O|": r"$|\symConfOpps{}|$",
-                "|S|": r"$|\symSubjectSystems{}|$"
-            })
+            df = df.rename(
+                columns={
+                    "Project": "Project",
+                    "Domain": "Domain",
+                    "LOC": "LOC",
+                    "|L|": r"$|\symCanLocs{}|$",
+                    "|O|": r"$|\symConfOpps{}|$",
+                    "|S|": r"$|\symSubjectSystems{}|$",
+                }
+            )
 
             kwargs["hrules"] = True
-            kwargs[
-                "caption"
-            ] = (r"Overview of our subject systems grouped by domain. "
-                 r"For each subject system, we report the total lines of code (LOC),"
-                 r" the number of \canlocs{} ($|\symCanLocs{}|$), and the number"
-                 r" of \conopps{} (|\symConfOpps|).")
+            kwargs["caption"] = (
+                r"Overview of our subject systems grouped by domain. "
+                r"For each subject system, we report the total lines of code "
+                r"(LOC), the number of \canlocs{} ($|\symCanLocs{}|$), and the"
+                r" number of \conopps{} (|\symConfOpps|)."
+            )
             kwargs["label"] = "tab:subject_systems"
 
         return dataframe_to_table(
@@ -338,18 +373,26 @@ class HVProjectOverviewTable(Table, table_name="hv_project_overview"):
 class HVProjectOverviewTableGenerator(
     TableGenerator, generator_name="hv_project_overview", options=[]
 ):
+    """Generator for the subject system overview table."""
 
-    def generate(self) -> tp.List[Table]:
+    def generate(self) -> list[Table]:
+        """Generates the subject system overview table."""
         return [HVProjectOverviewTable(self.table_config, **self.table_kwargs)]
 
 
 class HCPerfDetailTable(Table, table_name="hc_perf_detail"):
+    """Detailed list of significant performance impacts per case study."""
 
     @property
     def name(self) -> str:
-        return f"{self.NAME}{'_'.join([cs.project_name for cs in self.table_kwargs['case_studies']])}"
+        """Name of the table, including the selected case studies."""
+        cs_names = "_".join(
+            [cs.project_name for cs in self.table_kwargs["case_studies"]]
+        )
+        return f"{self.NAME}{cs_names}"
 
     def tabulate(self, table_format: TableFormat, wrap_table: bool) -> str:
+        """Tabulates the HC performance detail table."""
         case_studies = self.table_kwargs["case_studies"]
 
         significant_results = pd.DataFrame()
@@ -366,14 +409,16 @@ class HCPerfDetailTable(Table, table_name="hc_perf_detail"):
                 if row["config_opportunity"] == "__baseline__":
                     return False
 
-                if row["metric"] == "wall_clock_time" and np.mean(
-                    row["value"]
-                ) < 1:
+                if (
+                    row["metric"] == "wall_clock_time"
+                    and np.mean(row["value"]) < 1
+                ):
                     return False
 
-                if row["metric"] == "max_resident_size" and np.mean(
-                    row["value"]
-                ) < 5000:
+                if (
+                    row["metric"] == "max_resident_size"
+                    and np.mean(row["value"]) < 5000
+                ):
                     return False
 
                 if row["significance"] >= 0.05:
@@ -391,9 +436,10 @@ class HCPerfDetailTable(Table, table_name="hc_perf_detail"):
             )
             cs_data = cs_data[cs_data.apply(filter_results, axis=1)]
 
-            cs_data.drop(columns=["value"], inplace=True)
-            significant_results = pd.concat([significant_results, cs_data],
-                                            ignore_index=True)
+            cs_data = cs_data.drop(columns=["value"])
+            significant_results = pd.concat(
+                [significant_results, cs_data], ignore_index=True
+            )
 
         # Rearrange columns
         col_mappings = {
@@ -404,16 +450,21 @@ class HCPerfDetailTable(Table, table_name="hc_perf_detail"):
         }
 
         column_order = [
-            "Project", "metric", "config_id", "binary-wl", "config_opportunity",
-            "variation", "significance", "value_relative"
+            "Project",
+            "metric",
+            "config_id",
+            "binary-wl",
+            "config_opportunity",
+            "variation",
+            "significance",
+            "value_relative",
         ]
         significant_results = significant_results[column_order]
 
         significant_results = significant_results.rename(columns=col_mappings)
 
-        significant_results.sort_values(
+        significant_results = significant_results.sort_values(
             by=["Project", "metric", "Config", "opportunity", "variation"],
-            inplace=True
         )
 
         return dataframe_to_table(
@@ -428,12 +479,14 @@ class HCPerfDetailGenerator(
         make_cli_option(
             "--case-studies",
             type=create_multi_case_study_choice(),
-            help="Case studies to include"
+            help="Case studies to include",
         )
-    ]
+    ],
 ):
+    """Generator for the HC performance detail table."""
 
-    def generate(self) -> tp.List[Table]:
+    def generate(self) -> list[Table]:
+        """Generates the HC performance detail table."""
         return [HCPerfDetailTable(self.table_config, **self.table_kwargs)]
 
 
@@ -448,7 +501,9 @@ def _is_equivalent(base_results, patched_results) -> bool:
         # We are mostly interested in cases where the base test passed,
         # but the patched test failed in some way
         if base_status == TestResult.PASSED and patched_status in {
-            TestResult.FAILED, TestResult.TIMEOUT, TestResult.UNKNOWN
+            TestResult.FAILED,
+            TestResult.TIMEOUT,
+            TestResult.UNKNOWN,
         }:
             return False
 
@@ -458,30 +513,36 @@ def _is_equivalent(base_results, patched_results) -> bool:
 class PTRAggregate(
     ReportAggregate[PlainTextReport], shorthand="", file_type=""
 ):
+    """Aggregate of multiple plain text reports."""
 
     def __init__(self, path: Path) -> None:
+        """Create an aggregate of plain text reports from the given path."""
         super().__init__(path, PlainTextReport)
 
 
 class MPDuneReport(
     MultiPatchReport[ReportAggregate[PlainTextReport]],
     shorthand="",
-    file_type=""
+    file_type="",
 ):
+    """Multi-patch report containing the DUNE test suite results."""
 
     def __init__(self, path: Path) -> None:
+        """Load a multi-patch DUNE report from the given path."""
         super().__init__(path, PTRAggregate)
 
 
 class ConfigAlternativesValidityTable(
     Table, table_name="hc_alternatives_validity"
 ):
-    __TEST_TO_IGNORE: tp.Dict[str, tp.List[str]] = {
+    """Number of configuration alternatives that keep test results intact."""
+
+    __TEST_TO_IGNORE: tp.ClassVar[dict[str, list[str]]] = {
         "libzmq": ["(empty).test_hwm", "(empty).test_hwm_pubsub"],
         "brotli": [],
         "libvpx": [],
         "FastDownward": [],
-        "DunePerfRegression": []
+        "DunePerfRegression": [],
     }
 
     def __parse_gtest_report(self, report: PlainTextReport) -> tp.Any:
@@ -522,11 +583,11 @@ class ConfigAlternativesValidityTable(
 
         for suite in test_xml:
             suite: junitparser.TestSuite
-            suite_name = suite.name if suite.name else "<unknown>"
+            suite_name = suite.name or "<unknown>"
 
             for case in suite:
                 case: junitparser.TestCase
-                case_name = case.name if case.name else "<unknown>"
+                case_name = case.name or "<unknown>"
 
                 if case.is_passed:
                     status = TestResult.PASSED
@@ -567,9 +628,10 @@ class ConfigAlternativesValidityTable(
         return test_results
 
     def tabulate(self, table_format: TableFormat, wrap_table: bool) -> str:
+        """Tabulates the configuration alternatives validity table."""
         table_rows = []
 
-        project_testparsers = {
+        project_testparsers: dict[str, tp.Callable[[tp.Any], tp.Any]] = {
             "brotli": self.__parse_junit_report,
             "libzmq": self.__parse_junit_report,
             "libvpx": self.__parse_gtest_report,
@@ -582,7 +644,7 @@ class ConfigAlternativesValidityTable(
             cs.project_name,
             TestPatchVariations,
             TestPatchVariations.report_spec().main_report,
-            only_newest=False
+            only_newest=False,
         )
 
         if len(reports) > 0 and (cs.project_name not in project_testparsers):
@@ -604,7 +666,7 @@ class ConfigAlternativesValidityTable(
                 "Config ID": config_id,
                 "configuration_opportunity": "__Baseline__",
                 "variation": None,
-                "same_as_baseline": True
+                "same_as_baseline": True,
             }
 
             for status in TestResult:
@@ -621,19 +683,18 @@ class ConfigAlternativesValidityTable(
                 if not patched_report:
                     print(f"No patched report for {patch_name}?")
                     continue
-                patched_results = project_testparsers[cs.project_name
-                                                     ](patched_report)
+                patched_results = project_testparsers[cs.project_name](
+                    patched_report
+                )
 
                 base_name, value = patch_name.split("=", 1)
                 row = {
-                    "Config ID":
-                        config_id,
-                    "configuration_opportunity":
-                        base_name,
-                    "variation":
-                        value,
-                    "same_as_baseline":
-                        _is_equivalent(baseline_results, patched_results)
+                    "Config ID": config_id,
+                    "configuration_opportunity": base_name,
+                    "variation": value,
+                    "same_as_baseline": _is_equivalent(
+                        baseline_results, patched_results
+                    ),
                 }
 
                 for status in TestResult:
@@ -645,38 +706,38 @@ class ConfigAlternativesValidityTable(
                 table_rows.append(row)
 
         df = pd.DataFrame(table_rows)
-        df.sort_values(
+        df = df.sort_values(
             by=["Config ID", "configuration_opportunity", "variation"],
-            inplace=True
         )
 
         summary_rows = []
-        for configuration_opportunity in df["configuration_opportunity"].unique(
-        ):
+        for configuration_opportunity in df[
+            "configuration_opportunity"
+        ].unique():
             if configuration_opportunity == "__Baseline__":
                 continue
 
-            row = {
+            row: dict[str | int, tp.Any] = {
                 "configuration_opportunity": configuration_opportunity,
             }
 
-            opportunity_df = df[df["configuration_opportunity"] ==
-                                configuration_opportunity]
+            opportunity_df = df[
+                df["configuration_opportunity"] == configuration_opportunity
+            ]
             total_alternatives = len(opportunity_df["variation"].unique())
 
             for config_id in opportunity_df["Config ID"].unique():
-                config_df = opportunity_df[opportunity_df["Config ID"] ==
-                                           config_id]
-                num_equivalent = len(
-                    config_df[config_df["same_as_baseline"] == True
-                             ]  # noqa: E712
-                )
+                config_df = opportunity_df[
+                    opportunity_df["Config ID"] == config_id
+                ]
+                num_equivalent = len(config_df[config_df["same_as_baseline"]])
                 row[int(config_id)] = f"{num_equivalent}/{total_alternatives}"
 
             summary_rows.append(row)
 
-        summary_df = pd.DataFrame(summary_rows
-                                 ).set_index("configuration_opportunity")
+        summary_df = pd.DataFrame(summary_rows).set_index(
+            "configuration_opportunity"
+        )
 
         return dataframe_to_table(
             summary_df, table_format, wrap_table=wrap_table
@@ -693,14 +754,14 @@ class ConfigAlternativesGenerator(
             required=True,
             help="Case studies to plot",
         )
-    ]
+    ],
 ):
+    """Generator for the configuration alternatives validity table."""
 
-    def generate(self) -> tp.List[Table]:
+    def generate(self) -> list[Table]:
+        """Generates the configuration alternatives validity table."""
         return [
             ConfigAlternativesValidityTable(
                 self.table_config, **self.table_kwargs
             )
         ]
-
-

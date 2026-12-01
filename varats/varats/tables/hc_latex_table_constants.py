@@ -1,4 +1,10 @@
+"""LaTeX formatting helpers shared by the hidden configurability tables."""
+
+import typing as tp
+
 import pandas as pd
+
+from varats.project.project_util import get_project_cls_by_name
 
 CS_MAPPINGS = {
     "duckdb": r"\duckdb{}",
@@ -18,11 +24,59 @@ CS_MAPPINGS = {
     "DunePerfRegression": r"\dune{}",
 }
 
-def reformat_project_column(df: pd.DataFrame, column_name="project") -> pd.DataFrame:
+
+def reformat_project_column(
+    df: pd.DataFrame, column_name: str = "project"
+) -> pd.DataFrame:
+    """
+    Replace project names with their LaTeX macros.
+
+    Reformats the column ``column_name`` or, if no such column exists, the
+    index with the same name.
+    """
     # Check if the column exists in the DataFrame
     if column_name in df.columns:
         df[column_name] = df[column_name].apply(lambda x: CS_MAPPINGS.get(x, x))
-    #Otherwise, check if the index name matches the column name and reformat the index
+    # Otherwise, check if the index name matches the column name and reformat
+    # the index
     elif df.index.name == column_name:
         df.index = df.index.to_series().apply(lambda x: CS_MAPPINGS.get(x, x))
     return df
+
+
+def sort_df_by_project_domains(
+    df: pd.DataFrame, project_col: str, domain_col: str | None = None
+) -> pd.DataFrame:
+    """
+    Sorts a given dataframe by the domains, and within by project name.
+
+    If domain_col is None, the domain of each project is looked up from the
+    domain registered in VaRA-TS for the corresponding project. The returned
+    dataframe has the same columns (and index labels) as the input, only the
+    row order changes.
+    """
+
+    def _domain_name(domain: tp.Any) -> str:
+        # Domains may be ProjectDomains enum members or plain strings
+        return str(getattr(domain, "value", domain))
+
+    if domain_col is None:
+        domain_by_project = {}
+        for project in df[project_col].unique():
+            # Load project by name
+            project_cls = get_project_cls_by_name(project)
+            domain_by_project[project] = _domain_name(project_cls.DOMAIN)
+        domains = df[project_col].map(domain_by_project)
+    else:
+        domains = df[domain_col].map(_domain_name)
+
+    # Compute the sort order on a separate key frame, so that no columns are
+    # added to (or left behind in) the returned dataframe.
+    sort_keys = pd.DataFrame(
+        {
+            "domain": domains.to_numpy(),
+            "project": df[project_col].astype(str).str.lower().to_numpy(),
+        }
+    )
+    order = sort_keys.sort_values(["domain", "project"], kind="stable").index
+    return df.iloc[order]
