@@ -1,5 +1,8 @@
 """Project file for 7zip."""
 
+# Renaming the module would break existing imports of it.
+# ruff: noqa: N999
+
 import typing
 import typing as tp
 from pathlib import Path
@@ -7,7 +10,6 @@ from pathlib import Path
 import benchbuild as bb
 from benchbuild.command import SourceRoot, WorkloadSet
 from benchbuild.source import HTTPMultiple
-from benchbuild.source.http import HTTPUnzip
 from benchbuild.utils.settings import get_number_of_jobs
 from plumbum import ProcessExecutionError, local
 
@@ -26,7 +28,7 @@ from varats.project.project_util import (
     get_local_project_repo,
     verify_binaries,
 )
-from varats.project.sources import FeatureSource
+from varats.project.sources import FeatureSource, HTTPUnzip
 from varats.project.varats_command import VCommand
 from varats.project.varats_project import VProject
 from varats.utils.git_util import ShortCommitHash
@@ -35,7 +37,7 @@ from varats.utils.testsuite_utils import TestResult
 
 
 class SevenZip(VProject):
-    """Compression and decompression tool SevenZip (fetched by Git)"""
+    """Compression and decompression tool SevenZip (fetched by Git)."""
 
     __COUNTRIES_SOURCE_FILES: typing.ClassVar = [
         "countries-land-1m.geo.json",
@@ -90,7 +92,7 @@ class SevenZip(VProject):
             local="enwik8.zip",
             remote={"1.0": "https://mattmahoney.net/dc/enwik8.zip"},
         ),
-        # TODO: Compressed Data for decompression workload ?
+        # TODO: Compressed Data for decompression workload ?  # noqa: FIX002
     ]
 
     WORKLOADS: typing.ClassVar = {
@@ -107,7 +109,7 @@ class SevenZip(VProject):
                 ],
                 requires_all_args={"a"},
             ),
-            # TODO: Decompression workload ?
+            # TODO: Decompression workload ?  # noqa: FIX002
         ],
         WorkloadSet(WorkloadCategory.MEDIUM): [
             VCommand(
@@ -170,7 +172,7 @@ class SevenZip(VProject):
                 ],
                 requires_all_args={"a"},
             ),
-            # TODO: Decompression workload ?
+            # TODO: Decompression workload ?  # noqa: FIX002
         ],
         WorkloadSet(WorkloadCategory.LARGE): [
             VCommand(
@@ -185,7 +187,7 @@ class SevenZip(VProject):
                 ],
                 requires_all_args={"a"},
             ),
-            # TODO: Decompression workload ?
+            # TODO: Decompression workload ?  # noqa: FIX002
         ],
     }
 
@@ -193,6 +195,7 @@ class SevenZip(VProject):
     def binaries_for_revision(
         revision: ShortCommitHash,
     ) -> list[ProjectBinaryWrapper]:
+        """Return the binaries available for the given revision."""
         binary_map = RevisionBinaryMap(get_local_project_repo(SevenZip.NAME))
 
         binary_map.specify_binary(
@@ -202,7 +205,7 @@ class SevenZip(VProject):
         return binary_map[revision]
 
     def run_tests(self) -> None:
-        pass
+        """Run the tests of the project (not implemented)."""
 
     def compile(self) -> None:
         """Compile the project."""
@@ -212,11 +215,13 @@ class SevenZip(VProject):
 
         make = local["make"]
 
-        with local.cwd(zip7_source / "CPP" / "7zip" / "Bundles" / "Alone2"):
-            with local.env(CC=str(cc_compiler), CXX=str(cxx_compiler)):
-                bb.watch(make)(
-                    "-f", "makefile.gcc", "-j", get_number_of_jobs(bb_cfg())
-                )
+        with (
+            local.cwd(zip7_source / "CPP" / "7zip" / "Bundles" / "Alone2"),
+            local.env(CC=str(cc_compiler), CXX=str(cxx_compiler)),
+        ):
+            bb.watch(make)(
+                "-f", "makefile.gcc", "-j", get_number_of_jobs(bb_cfg())
+            )
 
         with local.cwd(zip7_source):
             verify_binaries(self)
@@ -227,18 +232,19 @@ class SevenZip(VProject):
 
     # Testsuite Protocol
     def prepare_test_environment(self) -> None:
-        # Nothing required
-        pass
+        """Prepare the test environment (nothing required)."""
 
     def build_tests(self) -> None:
+        """Build the tests by compiling the project."""
         self.compile()
 
     def run_testsuite(
         self,
-        test_report_path: Path | None = None,
+        test_report_path: Path | None = None,  # noqa: ARG002
         tests_to_run: tp.Iterable[str] | None = None,
         tests_to_exclude: tp.Iterable[str] | None = None,
     ) -> dict[str, TestResult] | None:
+        """Run end-to-end compression tests on the geo-maps files."""
         test_results: dict[str, TestResult] = {}
 
         for test_name in self.get_test_names():
@@ -254,6 +260,7 @@ class SevenZip(VProject):
         return test_results
 
     def get_test_names(self) -> list[str]:
+        """Return the names of the available end-to-end tests."""
         return self.__COUNTRIES_SOURCE_FILES
 
     def __end_to_end_test(self, file: Path) -> TestResult:
@@ -303,7 +310,7 @@ class SevenZip(VProject):
             return TestResult.FAILED
 
         # Verify that the decompressed file matches the original
-        if not file.read_bytes() == decompressed_file.read_bytes():
+        if file.read_bytes() != decompressed_file.read_bytes():
             print("Decompressed file does not match original for", file)
             return TestResult.FAILED
 

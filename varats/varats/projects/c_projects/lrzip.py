@@ -6,10 +6,9 @@ from pathlib import Path
 import benchbuild as bb
 from benchbuild.command import SourceRoot, WorkloadSet
 from benchbuild.source import HTTPMultiple
-from benchbuild.source.http import HTTPUnzip
-from benchbuild.utils.cmd import make
+from benchbuild.utils.cmd import make  # ty: ignore[unresolved-import]
 from benchbuild.utils.settings import get_number_of_jobs
-from plumbum import local
+from plumbum import ProcessExecutionError, local
 
 from varats.containers.containers import ImageBase, get_base_image
 from varats.experiment.workload_util import (
@@ -27,7 +26,7 @@ from varats.project.project_util import (
     get_local_project_repo,
     verify_binaries,
 )
-from varats.project.sources import FeatureSource
+from varats.project.sources import FeatureSource, HTTPUnzip
 from varats.project.varats_command import VCommand
 from varats.project.varats_project import VProject
 from varats.utils.git_util import ShortCommitHash
@@ -36,7 +35,7 @@ from varats.utils.testsuite_utils import TestResult
 
 
 class Lrzip(VProject):
-    """Compression and decompression tool lrzip (fetched by Git)"""
+    """Compression and decompression tool lrzip (fetched by Git)."""
 
     __SOURCE_FILES: tp.ClassVar = [
         "countries-land-1m.geo.json",
@@ -69,7 +68,7 @@ class Lrzip(VProject):
         ),
         FeatureSource(),
         PatchVariationSource(),
-        # TODO: auto unzipper for BB?
+        # TODO: auto unzipper for BB?  # noqa: FIX002
         HTTPMultiple(
             local="geo-maps",
             remote={
@@ -191,6 +190,7 @@ class Lrzip(VProject):
     def binaries_for_revision(
         revision: ShortCommitHash,
     ) -> list[ProjectBinaryWrapper]:
+        """Return the binaries available for the given revision."""
         binary_map = RevisionBinaryMap(get_local_project_repo(Lrzip.NAME))
 
         binary_map.specify_binary("lrzip", BinaryType.EXECUTABLE)
@@ -198,7 +198,7 @@ class Lrzip(VProject):
         return binary_map[revision]
 
     def run_tests(self) -> None:
-        pass
+        """Run the tests of the project (not implemented)."""
 
     def compile(self) -> None:
         """Compile the project."""
@@ -217,7 +217,8 @@ class Lrzip(VProject):
 
             verify_binaries(self)
 
-    def recompile(self):
+    def recompile(self) -> None:
+        """Recompile the project."""
         lrzip_source = local.path(self.source_of_primary)
 
         with local.cwd(lrzip_source):
@@ -225,6 +226,7 @@ class Lrzip(VProject):
 
     @classmethod
     def get_cve_product_info(cls) -> list[tuple[str, str]]:
+        """Return the vendor and product names used in the CVE database."""
         return [("lrzip_project", "lrzip")]
 
     ##############################
@@ -232,19 +234,19 @@ class Lrzip(VProject):
     ##############################
 
     def prepare_test_environment(self) -> None:
-        # Nothing required
-        pass
+        """Prepare the test environment (nothing required)."""
 
     def build_tests(self) -> None:
+        """Build the tests by compiling the project."""
         self.compile()
 
     def run_testsuite(
         self,
-        test_report_path: Path | None = None,
+        test_report_path: Path | None = None,  # noqa: ARG002
         tests_to_run: tp.Iterable[str] | None = None,
         tests_to_exclude: tp.Iterable[str] | None = None,
     ) -> dict[str, TestResult] | None:
-
+        """Run end-to-end compression tests on the geo-maps files."""
         if tests_to_run is None:
             tests_to_run = self.get_test_names()
 
@@ -262,7 +264,9 @@ class Lrzip(VProject):
         lrzip_bin = self.binaries[0]
         lrzip_cmd = local[f"lrzip/{lrzip_bin.path}"]
 
-        # decompression_cmd = partial(lrzip_cmd, "-d", Placeholder, "--out", Placeholder)
+        # decompression_cmd = partial(
+        #     lrzip_cmd, "-d", Placeholder, "--out", Placeholder
+        # )
 
         test_results = {}
 
@@ -276,7 +280,7 @@ class Lrzip(VProject):
 
             try:
                 bb.watch(lrzip_cmd)(file, "--outfile", compressed_file)
-            except:
+            except ProcessExecutionError:
                 print("Error during compression of", file)
                 test_status = TestResult.FAILED
                 test_results[test_name] = test_status
@@ -287,7 +291,7 @@ class Lrzip(VProject):
                 bb.watch(lrzip_cmd)(
                     "-d", compressed_file, "--outfile", decompressed_file
                 )
-            except:
+            except ProcessExecutionError:
                 print("Error during decompression of", compressed_file)
                 test_status = TestResult.FAILED
                 test_results[test_name] = test_status
@@ -309,4 +313,5 @@ class Lrzip(VProject):
         return test_results
 
     def get_test_names(self) -> list[str]:
+        """Return the names of the available end-to-end tests."""
         return [t.removesuffix(".geo.json") for t in self.__SOURCE_FILES]

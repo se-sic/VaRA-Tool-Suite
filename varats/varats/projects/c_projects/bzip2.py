@@ -1,15 +1,17 @@
-"""Project file for xz."""
+"""Project file for bzip2."""
 
 import typing as tp
 from enum import Enum
 from pathlib import Path
-from unittest import TestResult
 
 import benchbuild as bb
 from benchbuild.command import SourceRoot, WorkloadSet
 from benchbuild.source import HTTPMultiple
-from benchbuild.source.http import HTTPUnzip
-from benchbuild.utils.cmd import cmake, make, mkdir
+from benchbuild.utils.cmd import (  # ty: ignore[unresolved-import]
+    cmake,
+    make,
+    mkdir,
+)
 from benchbuild.utils.revision_ranges import GoodBadSubgraph, RevisionRange
 from benchbuild.utils.settings import get_number_of_jobs
 from plumbum import local
@@ -32,7 +34,7 @@ from varats.project.project_util import (
     get_local_project_repo,
     verify_binaries,
 )
-from varats.project.sources import FeatureSource
+from varats.project.sources import FeatureSource, HTTPUnzip
 from varats.project.varats_command import VCommand
 from varats.project.varats_project import VProject
 from varats.utils.git_util import (
@@ -49,7 +51,7 @@ from varats.utils.testsuite_utils import (
 
 
 class Bzip2(VProject):
-    """Compression and decompression tool bzip2 (fetched by Git)"""
+    """Compression and decompression tool bzip2 (fetched by Git)."""
 
     NAME = 'bzip2'
     GROUP = 'c_projects'
@@ -131,6 +133,8 @@ class Bzip2(VProject):
     ]
 
     class Bzip2BuildMethod(Enum):
+        """Build systems used by different bzip2 revisions."""
+
         MAKE = 0
         AUTOTOOLS = 1
         CMAKE = 2
@@ -211,6 +215,7 @@ class Bzip2(VProject):
     def binaries_for_revision(
         revision: ShortCommitHash,
     ) -> list[ProjectBinaryWrapper]:
+        """Return the binaries available for the given revision."""
         binary_map = RevisionBinaryMap(get_local_project_repo(Bzip2.NAME))
 
         binary_map.specify_binary(
@@ -231,11 +236,11 @@ class Bzip2(VProject):
         return binary_map[revision]
 
     def run_tests(self) -> None:
-        pass
+        """Run the tests of the project (not implemented)."""
 
     def __getbuilddir(self) -> tuple[Path, Bzip2BuildMethod]:
         """Get the build directory and build method."""
-        bzip2_source = local.path(self.source_of_primary)
+        bzip2_source = Path(local.path(self.source_of_primary))
         bzip2_repo = RepositoryHandle(bzip2_source)
         bzip2_version = ShortCommitHash(self.version_of_primary)
 
@@ -282,19 +287,12 @@ class Bzip2(VProject):
 
     def recompile(self) -> None:
         """Recompile the project."""
-        bzip2_source = Path(self.source_of_primary)
-        bzip2_version = ShortCommitHash(self.version_of_primary)
-        bzip2_repo = RepositoryHandle(bzip2_source)
-
-        build_dir, build_method = self.__getbuilddir()
+        build_dir, _ = self.__getbuilddir()
         with local.cwd(build_dir):
             bb.watch(make)("-j", get_number_of_jobs(bb_cfg()))
 
     def prepare_test_environment(self) -> None:
         """Prepare the testsuite."""
-        bzip2_source = Path(self.source_of_primary)
-        bzip2_version = ShortCommitHash(self.version_of_primary)
-
         cpp_compiler = bb.compiler.cxx(self)
         cc_compiler = bb.compiler.cc(self)
 
@@ -305,14 +303,14 @@ class Bzip2(VProject):
                 "Test suites are only supported for revisions using CMake."
             )
 
-        with local.cwd(bzip2_source / "build"):
-            with local.env(CXX=str(cpp_compiler), CC=str(cc_compiler)):
-                bb.watch(cmake)("test", "-G", "Unix Makefiles", "..")
+        with (
+            local.cwd(build_dir),
+            local.env(CXX=str(cpp_compiler), CC=str(cc_compiler)),
+        ):
+            bb.watch(cmake)("test", "-G", "Unix Makefiles", "..")
 
     def build_tests(self) -> None:
         """Build the tests."""
-        bzip2_version_source = local.path(self.source_of_primary)
-
         build_dir, build_method = self.__getbuilddir()
 
         if build_method != Bzip2.Bzip2BuildMethod.CMAKE:
@@ -320,12 +318,12 @@ class Bzip2(VProject):
                 "Test suites are only supported for revisions using CMake."
             )
 
-        with local.cwd(bzip2_version_source / "build"):
+        with local.cwd(build_dir):
             bb.watch(make)("-j", get_number_of_jobs(bb_cfg()))
 
     def get_test_names(self) -> tp.Iterable[str]:
         """Get the test names."""
-        build_dir = local.path(self.source_of_primary) / "build"
+        build_dir = Path(local.path(self.source_of_primary)) / "build"
         return ctest_get_test_names(build_dir)
 
     def run_testsuite(
@@ -335,7 +333,7 @@ class Bzip2(VProject):
         tests_to_exclude: tp.Iterable[str] | None = None,
     ) -> dict[str, TestResult] | None:
         """Run the testsuite."""
-        build_dir = local.path(self.source_of_primary) / "build"
+        build_dir = Path(local.path(self.source_of_primary)) / "build"
         return ctest_run_testsuite(
             build_dir, test_report_path, tests_to_run, tests_to_exclude
         )

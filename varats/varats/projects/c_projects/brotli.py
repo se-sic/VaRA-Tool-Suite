@@ -7,8 +7,11 @@ from pathlib import Path
 import benchbuild as bb
 from benchbuild.command import SourceRoot, WorkloadSet
 from benchbuild.source import HTTPMultiple
-from benchbuild.source.http import HTTPUnzip
-from benchbuild.utils.cmd import cmake, make, mkdir
+from benchbuild.utils.cmd import (  # ty: ignore[unresolved-import]
+    cmake,
+    make,
+    mkdir,
+)
 from benchbuild.utils.revision_ranges import (
     RevisionRange,
     SingleRevision,
@@ -35,7 +38,7 @@ from varats.project.project_util import (
     get_local_project_repo,
     verify_binaries,
 )
-from varats.project.sources import FeatureSource
+from varats.project.sources import FeatureSource, HTTPUnzip
 from varats.project.varats_command import VCommand
 from varats.project.varats_project import VProject
 from varats.utils.git_util import ShortCommitHash, get_all_revisions_between
@@ -202,6 +205,8 @@ class Brotli(VProject):
     }
 
     class BrotliBuildMethod(Enum):
+        """Build systems used by different brotli revisions."""
+
         MAKE = 0
         CONFIGURE = 1
         CMAKE = 2
@@ -212,7 +217,7 @@ class Brotli(VProject):
 
     def __get_build_dir(self) -> tuple[Path, BrotliBuildMethod]:
         """Get the build directory and the build method."""
-        brotli_version_source = local.path(self.source_of_primary)
+        brotli_version_source = Path(local.path(self.source_of_primary))
         brotli_repo = get_local_project_repo(self.NAME)
         brotli_version = ShortCommitHash(self.version_of_primary)
         configure_revisions = get_all_revisions_between(
@@ -247,6 +252,7 @@ class Brotli(VProject):
     def binaries_for_revision(
         revision: ShortCommitHash,
     ) -> list[ProjectBinaryWrapper]:
+        """Return the binaries available for the given revision."""
         binary_map = RevisionBinaryMap(get_local_project_repo(Brotli.NAME))
 
         binary_map.specify_binary(
@@ -283,7 +289,7 @@ class Brotli(VProject):
         return binary_map[revision]
 
     def run_tests(self) -> None:
-        pass
+        """Run the tests of the project (not implemented)."""
 
     def prepare_test_environment(self) -> None:
         """
@@ -348,6 +354,7 @@ class Brotli(VProject):
             test_report_path: Path to store the detailed test results in.
             tests_to_run: List of test cases to run.
                           If None, all tests will be run.
+            tests_to_exclude: List of test cases to exclude.
 
         Returns:
             True if all tests passed, False otherwise.
@@ -390,4 +397,5 @@ class Brotli(VProject):
 
     @classmethod
     def get_cve_product_info(cls) -> list[tuple[str, str]]:
+        """Return the vendor and product names used in the CVE database."""
         return [("google", "brotli")]

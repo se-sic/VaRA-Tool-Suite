@@ -7,8 +7,11 @@ from pathlib import Path
 import benchbuild as bb
 from benchbuild.command import SourceRoot, WorkloadSet
 from benchbuild.source import HTTPMultiple
-from benchbuild.source.http import HTTPUnzip
-from benchbuild.utils.cmd import autoreconf, make, ninja
+from benchbuild.utils.cmd import (  # ty: ignore[unresolved-import]
+    autoreconf,
+    make,
+    ninja,
+)
 from benchbuild.utils.revision_ranges import (
     GoodBadSubgraph,
     RevisionRange,
@@ -35,7 +38,7 @@ from varats.project.project_util import (
     get_local_project_repo,
     verify_binaries,
 )
-from varats.project.sources import FeatureSource
+from varats.project.sources import FeatureSource, HTTPUnzip
 from varats.project.varats_command import VCommand
 from varats.project.varats_project import VProject
 from varats.utils.git_util import ShortCommitHash, get_all_revisions_between
@@ -48,7 +51,7 @@ from varats.utils.testsuite_utils import (
 
 
 class Xz(VProject):
-    """Compression and decompression tool xz (fetched by Git)"""
+    """Compression and decompression tool xz (fetched by Git)."""
 
     NAME = 'xz'
     GROUP = 'c_projects'
@@ -197,7 +200,9 @@ class Xz(VProject):
     }
 
     def __init__(self, revision):
-        super().__init__(revision)
+        """Create the project and determine the CMake-based revisions."""
+        # ty does not understand defaults set via attrs' @x.default decorator
+        super().__init__(revision)  # ty: ignore[missing-argument]
         xz_repo = get_local_project_repo(self.NAME)
         self._CMAKE_VERSIONS = get_all_revisions_between(
             xz_repo,
@@ -210,6 +215,7 @@ class Xz(VProject):
     def binaries_for_revision(
         revision: ShortCommitHash,
     ) -> list[ProjectBinaryWrapper]:
+        """Return the binaries available for the given revision."""
         binary_map = RevisionBinaryMap(get_local_project_repo(Xz.NAME))
 
         binary_map.specify_binary(
@@ -233,7 +239,7 @@ class Xz(VProject):
         return binary_map[revision]
 
     def run_tests(self) -> None:
-        pass
+        """Run the tests of the project (not implemented)."""
 
     def compile(self) -> None:
         """Compile the project."""
@@ -287,17 +293,20 @@ class Xz(VProject):
 
                 verify_binaries(self)
 
-    def recompile(self):
+    def recompile(self) -> None:
+        """Recompile the project."""
         xz_version_source = local.path(self.source_of_primary)
         with local.cwd(xz_version_source):
             bb.watch(make)("-j", get_number_of_jobs(bb_cfg()))
 
     @classmethod
     def get_cve_product_info(cls) -> list[tuple[str, str]]:
+        """Return the vendor and product names used in the CVE database."""
         return [("tukaani", "xz")]
 
     # TestSuite protocol
     def prepare_test_environment(self) -> None:
+        """Configure the CMake build directory for the test suite."""
         xz_version = ShortCommitHash(self.version_of_primary)
         xz_version_source = local.path(self.source_of_primary)
 
@@ -316,6 +325,7 @@ class Xz(VProject):
             cmake("..", "-G", "Ninja")
 
     def build_tests(self) -> None:
+        """Build the test suite."""
         build_dir = local.path(self.source_of_primary) / "build"
 
         with local.cwd(build_dir):
@@ -328,6 +338,7 @@ class Xz(VProject):
         tests_to_run: tp.Iterable[str] | None = None,
         tests_to_exclude: tp.Iterable[str] | None = None,
     ) -> dict[str, TestResult] | None:
+        """Run the test suite with ctest."""
         build_dir = local.path(self.source_of_primary) / "build"
 
         return ctest_run_testsuite(
@@ -338,5 +349,6 @@ class Xz(VProject):
         )
 
     def get_test_names(self) -> Iterable[str]:
+        """Return the names of the tests known to ctest."""
         build_dir = local.path(self.source_of_primary) / "build"
-        return ctest_get_test_names(build_dir)
+        return ctest_get_test_names(Path(build_dir))
