@@ -320,6 +320,37 @@ class TestPatchProvider(unittest.TestCase):
 
         PatchProvider.verify(False, [], sources, "NoSuchProject")
 
+    @run_in_test_environment(
+        UnitTestFixtures.create_file_fixture(
+            TEST_INPUTS_DIR / "patch_subdirectories",
+            Path("patch_subdirectories"),
+        ),
+        UnitTestFixtures.create_project_repo_fixture(FeaturePerfCSCollection),
+    )
+    def test_verify_detects_duplicates_in_nested_folders(self) -> None:
+        sources = self._verify_sources("nested_dup")
+
+        for across_sources in (False, True):
+            with self.assertRaises(ValueError) as context:
+                PatchProvider.verify(across_sources, [], sources)
+
+            message = str(context.exception)
+            self.assertIn("patcha/a.info", message)
+            self.assertIn("classification1/patchb/b.info", message)
+
+    @run_in_test_environment(
+        UnitTestFixtures.create_file_fixture(
+            TEST_INPUTS_DIR / "patch_subdirectories",
+            Path("patch_subdirectories"),
+        ),
+        UnitTestFixtures.create_project_repo_fixture(FeaturePerfCSCollection),
+    )
+    def test_verify_passes_for_unique_nested_folders(self) -> None:
+        sources = self._verify_sources("nested_unique")
+
+        PatchProvider.verify(False, [], sources)
+        PatchProvider.verify(True, [], sources)
+
     def test_correct_patch_config_access(self) -> None:
         """Checks if we get a correct path for accessing the PatchConfig."""
         provider = PatchProvider.create_provider_for_project(

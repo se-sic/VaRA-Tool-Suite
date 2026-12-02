@@ -1,0 +1,4 @@
+project_name: FeaturePerfCSCollection
+shortname: dup
+description: Nested patch.
+path: a.patch
