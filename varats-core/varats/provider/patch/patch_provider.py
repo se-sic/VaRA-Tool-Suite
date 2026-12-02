@@ -507,10 +507,10 @@ class PatchProvider(Provider):
 
         with lock_file(source_link.with_suffix(".lock")):
             if source_link.is_symlink():
-                if source_link.resolve() != local_source:
+                if source_link.resolve() != local_repository:
                     raise FileExistsError(
                         f"Patch source link '{source_link}' points to "
-                        f"'{source_link.resolve()}', not '{local_source}'."
+                        f"'{source_link.resolve()}', not '{local_repository}'."
                     )
             elif source_link.exists():
                 raise FileExistsError(
@@ -518,7 +518,9 @@ class PatchProvider(Provider):
                 )
             else:
                 source_link.parent.mkdir(parents=True, exist_ok=True)
-                source_link.symlink_to(local_source, target_is_directory=True)
+                source_link.symlink_to(
+                    local_repository, target_is_directory=True
+                )
 
         return source_link / self.project.NAME
 
