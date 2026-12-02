@@ -319,6 +319,8 @@ class PatchProvider(Provider):
         repo_cfgs = cfg["patch_provider"]["repositories"].value
         local_cfgs = cfg["patch_provider"]["local_folders"].value or []
 
+        self.verify(True, repo_cfgs, local_cfgs)
+
         self.__patches: set[Patch] = set()
 
         # Update repository to have all upstream changes.
@@ -344,6 +346,85 @@ class PatchProvider(Provider):
             )
             self.__patches.update(
                 self._parse_patches_from_directory(patches_dir)
+            )
+
+    def verify(
+        self,
+        across_sources: bool,
+        repo_cfgs: list[dict[str, tp.Any]] | None = None,
+        local_cfgs: list[dict[str, tp.Any]] | None = None,
+    ) -> None:
+        """
+        Verify that all patch shortnames of the project are unique.
+
+        Args:
+            across_sources: if ``False``, uniqueness is only checked within each
+                            source; if ``True``, shortnames must also be
+                            distinct across sources
+            repo_cfgs: patch repository configs, defaults to the vara config
+            local_cfgs: local patch folder configs, defaults to the vara config
+
+        Raises:
+            ValueError: if a shortname occurs more than once
+        """
+        if repo_cfgs is None or local_cfgs is None:
+            cfg = vara_cfg()
+            if repo_cfgs is None:
+                repo_cfgs = cfg["patch_provider"]["repositories"].value
+            if local_cfgs is None:
+                local_cfgs = cfg["patch_provider"]["local_folders"].value
+
+        # Maps shortname -> info files, shared between sources if across_sources
+        seen: dict[str, list[Path]] = {}
+        duplicates: list[str] = []
+
+        def collect_duplicates() -> None:
+            for name, paths in seen.items():
+                if len(paths) > 1:
+                    duplicates.append(
+                        f"'{name}': {', '.join(str(p) for p in paths)}"
+                    )
+            seen.clear()
+
+        def check_directory(patches_dir: Path) -> None:
+            if not patches_dir.is_dir():
+                return
+
+            for info_path in sorted(patches_dir.rglob("*.info")):
+                try:
+                    info = yaml.safe_load(info_path.read_text())
+                except YAMLError:
+                    continue
+                if not isinstance(info, dict) or "shortname" not in info:
+                    continue
+                seen.setdefault(info["shortname"], []).append(info_path)
+
+            if not across_sources:
+                collect_duplicates()
+
+        for repo_cfg in repo_cfgs or []:
+            check_directory(
+                self._get_patches_directory_from_repository(repo_cfg)
+            )
+
+        for local_cfg in local_cfgs or []:
+            local_source = Path(str(local_cfg["path"]))
+            if not local_source.is_dir():
+                continue
+            check_directory(
+                self._get_patches_directory_from_local_repository(
+                    local_source, local_cfg.get("link_name")
+                )
+            )
+
+        if across_sources:
+            collect_duplicates()
+
+        if duplicates:
+            details = "\n".join(f"  {d}" for d in duplicates)
+            raise ValueError(
+                f"Duplicate patch shortnames for project "
+                f"'{self.project.NAME}':\n{details}"
             )
 
     def get_by_shortname(self, shortname: str) -> Patch | None:
