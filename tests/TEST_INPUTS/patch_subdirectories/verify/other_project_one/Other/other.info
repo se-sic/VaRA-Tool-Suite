@@ -1,0 +1,4 @@
+project_name: Other
+shortname: unique-a
+description: Same shortname, different project.
+path: other.patch

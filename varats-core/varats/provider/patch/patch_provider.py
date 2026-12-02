@@ -319,7 +319,7 @@ class PatchProvider(Provider):
         repo_cfgs = cfg["patch_provider"]["repositories"].value
         local_cfgs = cfg["patch_provider"]["local_folders"].value or []
 
-        self.verify(True, repo_cfgs, local_cfgs)
+        self.verify(True, repo_cfgs, local_cfgs, self.project.NAME)
 
         self.__patches: set[Patch] = set()
 
@@ -348,24 +348,29 @@ class PatchProvider(Provider):
                 self._parse_patches_from_directory(patches_dir)
             )
 
+    @classmethod
     def verify(
-        self,
+        cls,
         across_sources: bool,
         repo_cfgs: list[dict[str, tp.Any]] | None = None,
         local_cfgs: list[dict[str, tp.Any]] | None = None,
+        project_name: str | None = None,
     ) -> None:
         """
-        Verify that all patch shortnames of the project are unique.
+        Verify that patch shortnames are unique within each project.
+
+        Every subfolder of a patch source is treated as a project.
 
         Args:
             across_sources: if ``False``, uniqueness is only checked within each
-                            source; if ``True``, shortnames must also be
-                            distinct across sources
+                            single source; if ``True``, shortnames of a project
+                            must also be distinct between all sources
             repo_cfgs: patch repository configs, defaults to the vara config
             local_cfgs: local patch folder configs, defaults to the vara config
+            project_name: if given, only this project is verified
 
         Raises:
-            ValueError: if a shortname occurs more than once
+            ValueError: if a shortname occurs more than once in a project
         """
         if repo_cfgs is None or local_cfgs is None:
             cfg = vara_cfg()
@@ -374,45 +379,52 @@ class PatchProvider(Provider):
             if local_cfgs is None:
                 local_cfgs = cfg["patch_provider"]["local_folders"].value
 
-        # Maps shortname -> info files, shared between sources if across_sources
-        seen: dict[str, list[Path]] = {}
+        # Maps (project, shortname) -> info files, shared between sources if
+        # across_sources
+        seen: dict[tuple[str, str], list[Path]] = {}
         duplicates: list[str] = []
 
         def collect_duplicates() -> None:
-            for name, paths in seen.items():
+            for (project, name), paths in seen.items():
                 if len(paths) > 1:
                     duplicates.append(
-                        f"'{name}': {', '.join(str(p) for p in paths)}"
+                        f"project '{project}', shortname '{name}': "
+                        f"{', '.join(str(p) for p in paths)}"
                     )
             seen.clear()
 
-        def check_directory(patches_dir: Path) -> None:
-            if not patches_dir.is_dir():
+        def check_source(source_root: Path) -> None:
+            if not source_root.is_dir():
                 return
 
-            for info_path in sorted(patches_dir.rglob("*.info")):
-                try:
-                    info = yaml.safe_load(info_path.read_text())
-                except YAMLError:
+            for project_dir in sorted(source_root.iterdir()):
+                if not project_dir.is_dir() or project_dir.name.startswith("."):
                     continue
-                if not isinstance(info, dict) or "shortname" not in info:
+                if project_name and project_dir.name != project_name:
                     continue
-                seen.setdefault(info["shortname"], []).append(info_path)
+
+                for info_path in sorted(project_dir.rglob("*.info")):
+                    try:
+                        info = yaml.safe_load(info_path.read_text())
+                    except YAMLError:
+                        continue
+                    if not isinstance(info, dict) or "shortname" not in info:
+                        continue
+                    key = (project_dir.name, str(info["shortname"]))
+                    seen.setdefault(key, []).append(info_path)
 
             if not across_sources:
                 collect_duplicates()
 
         for repo_cfg in repo_cfgs or []:
-            check_directory(
-                self._get_patches_directory_from_repository(repo_cfg)
-            )
+            check_source(cls._get_source_root_from_repository(repo_cfg))
 
         for local_cfg in local_cfgs or []:
             local_source = Path(str(local_cfg["path"]))
             if not local_source.is_dir():
                 continue
-            check_directory(
-                self._get_patches_directory_from_local_repository(
+            check_source(
+                cls._get_source_root_from_local_repository(
                     local_source, local_cfg.get("link_name")
                 )
             )
@@ -422,10 +434,7 @@ class PatchProvider(Provider):
 
         if duplicates:
             details = "\n".join(f"  {d}" for d in duplicates)
-            raise ValueError(
-                f"Duplicate patch shortnames for project "
-                f"'{self.project.NAME}':\n{details}"
-            )
+            raise ValueError(f"Duplicate patch shortnames found:\n{details}")
 
     def get_by_shortname(self, shortname: str) -> Patch | None:
         """
@@ -477,6 +486,15 @@ class PatchProvider(Provider):
         self, repo_cfg: dict[str, tp.Any]
     ) -> Path:
         """Fetch a configured patch repository and return its project folder."""
+        return (
+            self._get_source_root_from_repository(repo_cfg) / self.project.NAME
+        )
+
+    @classmethod
+    def _get_source_root_from_repository(
+        cls, repo_cfg: dict[str, tp.Any]
+    ) -> Path:
+        """Fetch a configured patch repository and return its root folder."""
         patch_source = bb.source.Git(
             remote=repo_cfg.get("remote"),
             local=repo_cfg.get("local"),
@@ -487,13 +505,23 @@ class PatchProvider(Provider):
 
         patch_sources_tmp_dir = Path(str(bb_cfg()["tmp_dir"])) / "patch-sources"
         with bb_cfg_context(tmp_dir=str(patch_sources_tmp_dir)):
-            self._update_local_patches_repo(patch_source)
-            repo = self._get_patches_repository(patch_source)
+            cls._update_local_patches_repo(patch_source)
+            repo = cls._get_patches_repository(patch_source)
 
-        return repo.worktree_path / self.project.NAME
+        return repo.worktree_path
 
     def _get_patches_directory_from_local_repository(
         self, local_source: Path, link_name: str | None = None
+    ) -> Path:
+        """Link a local patch repository and return its project folder."""
+        return (
+            self._get_source_root_from_local_repository(local_source, link_name)
+            / self.project.NAME
+        )
+
+    @classmethod
+    def _get_source_root_from_local_repository(
+        cls, local_source: Path, link_name: str | None = None
     ) -> Path:
         """Link a local patch repository into BenchBuild's patch cache."""
         local_repository = local_source.resolve()
@@ -522,7 +550,7 @@ class PatchProvider(Provider):
                     local_repository, target_is_directory=True
                 )
 
-        return source_link / self.project.NAME
+        return source_link
 
     @staticmethod
     def _parse_patches_from_directory(patches_dir: Path) -> set[Patch]:

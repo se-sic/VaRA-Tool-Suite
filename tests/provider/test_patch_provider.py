@@ -153,6 +153,173 @@ class TestPatchProvider(unittest.TestCase):
         for shortname in ("git-source-one", "local-source-one"):
             self.assertIsNotNone(provider.get_by_shortname(shortname))
 
+    @staticmethod
+    def _verify_sources(*names: str) -> list[dict[str, str]]:
+        """Local source configs for the verification fixtures."""
+        return [
+            {"path": f"patch_subdirectories/verify/{name}"} for name in names
+        ]
+
+    @run_in_test_environment(
+        UnitTestFixtures.create_file_fixture(
+            TEST_INPUTS_DIR / "patch_subdirectories",
+            Path("patch_subdirectories"),
+        ),
+        UnitTestFixtures.create_project_repo_fixture(FeaturePerfCSCollection),
+    )
+    def test_verify_passes_without_duplicates(self) -> None:
+        provider = self._create_patch_provider([], [])
+        sources = self._verify_sources("unique_one", "unique_two")
+        provider.verify(False, [], sources)
+        provider.verify(True, [], sources)
+
+    @run_in_test_environment(
+        UnitTestFixtures.create_file_fixture(
+            TEST_INPUTS_DIR / "patch_subdirectories",
+            Path("patch_subdirectories"),
+        ),
+        UnitTestFixtures.create_project_repo_fixture(FeaturePerfCSCollection),
+    )
+    def test_verify_detects_duplicates_within_source(self) -> None:
+        provider = self._create_patch_provider([], [])
+        sources = self._verify_sources("dup_within")
+
+        with self.assertRaises(ValueError) as context:
+            provider.verify(False, [], sources)
+        self.assertIn("dup", str(context.exception))
+
+        with self.assertRaises(ValueError) as context:
+            provider.verify(True, [], sources)
+        self.assertIn("dup", str(context.exception))
+
+    @run_in_test_environment(
+        UnitTestFixtures.create_file_fixture(
+            TEST_INPUTS_DIR / "patch_subdirectories",
+            Path("patch_subdirectories"),
+        ),
+        UnitTestFixtures.create_project_repo_fixture(FeaturePerfCSCollection),
+    )
+    def test_verify_local_ignores_duplicates_between_sources(self) -> None:
+        provider = self._create_patch_provider([], [])
+        sources = self._verify_sources("dup_across_one", "dup_across_two")
+        provider.verify(False, [], sources)
+
+    @run_in_test_environment(
+        UnitTestFixtures.create_file_fixture(
+            TEST_INPUTS_DIR / "patch_subdirectories",
+            Path("patch_subdirectories"),
+        ),
+        UnitTestFixtures.create_project_repo_fixture(FeaturePerfCSCollection),
+    )
+    def test_verify_across_detects_duplicates_between_sources(self) -> None:
+        provider = self._create_patch_provider([], [])
+        sources = self._verify_sources("dup_across_one", "dup_across_two")
+
+        with self.assertRaises(ValueError) as context:
+            provider.verify(True, [], sources)
+        self.assertIn("dup", str(context.exception))
+
+    @run_in_test_environment(
+        UnitTestFixtures.create_file_fixture(
+            TEST_INPUTS_DIR / "patch_subdirectories",
+            Path("patch_subdirectories"),
+        ),
+        UnitTestFixtures.create_project_repo_fixture(FeaturePerfCSCollection),
+    )
+    def test_verify_ignores_same_shortname_in_other_project(self) -> None:
+        provider = self._create_patch_provider([], [])
+        sources = self._verify_sources("other_project_one", "other_project_two")
+        provider.verify(False, [], sources)
+        provider.verify(True, [], sources)
+
+    def _git_verify_sources(self, *names: str) -> list[dict[str, str]]:
+        """Git source configs for the verification fixtures."""
+        return [
+            {
+                "remote": str(
+                    self._initialize_patch_repository(
+                        Path("patch_subdirectories/verify") / name
+                    )
+                ),
+                "local": name,
+                "refspec": "origin/HEAD",
+            }
+            for name in names
+        ]
+
+    @run_in_test_environment(
+        UnitTestFixtures.create_file_fixture(
+            TEST_INPUTS_DIR / "patch_subdirectories",
+            Path("patch_subdirectories"),
+        ),
+        UnitTestFixtures.create_project_repo_fixture(FeaturePerfCSCollection),
+    )
+    def test_verify_local_ignores_duplicates_between_git_and_local(
+        self,
+    ) -> None:
+        repo_cfgs = self._git_verify_sources("dup_git")
+        provider = self._create_patch_provider([], [])
+
+        provider.verify(
+            False, repo_cfgs, self._verify_sources("dup_across_one")
+        )
+
+    @run_in_test_environment(
+        UnitTestFixtures.create_file_fixture(
+            TEST_INPUTS_DIR / "patch_subdirectories",
+            Path("patch_subdirectories"),
+        ),
+        UnitTestFixtures.create_project_repo_fixture(FeaturePerfCSCollection),
+    )
+    def test_verify_across_detects_duplicates_between_git_and_local(
+        self,
+    ) -> None:
+        repo_cfgs = self._git_verify_sources("dup_git")
+        provider = self._create_patch_provider([], [])
+
+        with self.assertRaises(ValueError) as context:
+            provider.verify(
+                True, repo_cfgs, self._verify_sources("dup_across_one")
+            )
+
+        self.assertIn("dup", str(context.exception))
+
+    @run_in_test_environment(
+        UnitTestFixtures.create_file_fixture(
+            TEST_INPUTS_DIR / "patch_subdirectories",
+            Path("patch_subdirectories"),
+        ),
+        UnitTestFixtures.create_project_repo_fixture(FeaturePerfCSCollection),
+    )
+    def test_verify_reports_duplicates_of_all_projects(self) -> None:
+        with self.assertRaises(ValueError) as context:
+            PatchProvider.verify(
+                False, [], self._verify_sources("dup_multi_project")
+            )
+
+        message = str(context.exception)
+        self.assertIn("project 'FeaturePerfCSCollection'", message)
+        self.assertIn("project 'Other'", message)
+
+    @run_in_test_environment(
+        UnitTestFixtures.create_file_fixture(
+            TEST_INPUTS_DIR / "patch_subdirectories",
+            Path("patch_subdirectories"),
+        ),
+        UnitTestFixtures.create_project_repo_fixture(FeaturePerfCSCollection),
+    )
+    def test_verify_can_be_limited_to_one_project(self) -> None:
+        sources = self._verify_sources("dup_multi_project")
+
+        with self.assertRaises(ValueError) as context:
+            PatchProvider.verify(False, [], sources, "Other")
+
+        message = str(context.exception)
+        self.assertIn("project 'Other'", message)
+        self.assertNotIn("FeaturePerfCSCollection", message)
+
+        PatchProvider.verify(False, [], sources, "NoSuchProject")
+
     def test_correct_patch_config_access(self) -> None:
         """Checks if we get a correct path for accessing the PatchConfig."""
         provider = PatchProvider.create_provider_for_project(

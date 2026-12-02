@@ -4,6 +4,7 @@ from pathlib import Path
 
 import click
 
+from varats.provider.patch.patch_provider import PatchProvider
 from varats.ts_utils.cli_util import initialize_cli_tool
 from varats.utils.settings import bb_cfg, save_config, vara_cfg
 
@@ -97,6 +98,26 @@ def unregister(source: str) -> None:
     vara_cfg()["patch_provider"]["repositories"] = remaining_sources
     save_config()
     click.echo(f"Unregistered patch source '{source}'.")
+
+
+@main.command("verify")
+@click.argument("locality", type=click.Choice(["local", "across"]))
+def verify(locality: str) -> None:
+    """
+    Verify that patch shortnames are unique within each project.
+
+    LOCALITY 'local' checks every patch source on its own, 'across' also checks
+    between all sources.
+    """
+    cfg = vara_cfg()
+    repo_cfgs = cfg["patch_provider"]["repositories"].value
+    local_cfgs = cfg["patch_provider"]["local_folders"].value or []
+
+    try:
+        PatchProvider.verify(locality == "across", repo_cfgs, local_cfgs)
+    except ValueError as error:
+        raise click.ClickException(str(error)) from error
+    click.echo("All patch shortnames are unique.")
 
 
 if __name__ == "__main__":
