@@ -1,0 +1,4 @@
+project_name: FeaturePerfCSCollection
+shortname: dup
+description: Shortname that is also used in the other source.
+path: first.patch

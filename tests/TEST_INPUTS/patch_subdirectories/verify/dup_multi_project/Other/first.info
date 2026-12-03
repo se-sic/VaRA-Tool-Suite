@@ -1,0 +1,4 @@
+project_name: Other
+shortname: dup
+description: Duplicate shortname.
+path: first.patch

@@ -1,0 +1,4 @@
+project_name: FeaturePerfCSCollection
+shortname: dup
+description: Second patch with a duplicated shortname.
+path: second.patch

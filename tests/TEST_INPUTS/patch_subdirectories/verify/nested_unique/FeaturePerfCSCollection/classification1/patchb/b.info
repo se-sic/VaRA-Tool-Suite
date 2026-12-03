@@ -1,0 +1,4 @@
+project_name: FeaturePerfCSCollection
+shortname: nested-b
+description: Nested patch.
+path: b.patch

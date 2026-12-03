@@ -1,0 +1,4 @@
+project_name: FeaturePerfCSCollection
+shortname: unique-a
+description: Unique shortname in the first source.
+path: unique-a.patch
