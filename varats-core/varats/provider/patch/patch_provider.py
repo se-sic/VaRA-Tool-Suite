@@ -496,9 +496,9 @@ class PatchProvider(Provider):
     ) -> Path:
         """Fetch a configured patch repository and return its root folder."""
         patch_source = bb.source.Git(
-            remote=repo_cfg.get("remote"),
-            local=repo_cfg.get("local"),
-            refspec=repo_cfg.get("refspec"),
+            remote=str(repo_cfg["remote"]),
+            local=str(repo_cfg["local"]),
+            refspec=str(repo_cfg.get("refspec", "HEAD")),
             limit=None,
             shallow=False,
         )
