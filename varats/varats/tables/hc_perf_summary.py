@@ -20,6 +20,7 @@ from varats.table.table import Table
 from varats.table.table_utils import dataframe_to_table
 from varats.table.tables import TableFormat, TableGenerator
 from varats.tables.hc_latex_table_constants import (
+    format_latex_percent,
     reformat_project_column,
     sort_df_by_project_domains,
 )
@@ -399,16 +400,12 @@ class HCPerfSummaryTable(Table, table_name="hc_perf_summary"):
             ) -> str:
                 if range_tuple[0] == "N/A" or range_tuple[1] == "N/A":
                     return "N/A"
-                return f"{range_tuple[0]:+.1%} -- {range_tuple[1]:+.1%}"
-
-            # Escape percent signs in the Range column for LaTeX
-            df["Range"] = (
-                df["Range"]
-                .apply(format_range)
-                .apply(
-                    lambda x: x.replace("%", r"\%") if isinstance(x, str) else x
+                return (
+                    f"{format_latex_percent(range_tuple[0], '+.1f')} -- "
+                    f"{format_latex_percent(range_tuple[1], '+.1f')}"
                 )
-            )
+
+            df["Range"] = df["Range"].apply(format_range)
 
             # Reformat number columns to have half spaces for 1000s
             for col in ["|A|", "|S|", "|P|", "|I|", "|I+|", "|I-|"]:
@@ -423,29 +420,38 @@ class HCPerfSummaryTable(Table, table_name="hc_perf_summary"):
             df = df.rename(
                 columns={
                     # "|O|": r"$|\symOpportunities_{\symProject}|$",
-                    "|A|": r"$|\symAlternatives|$",
+                    "|A|": r"$|\symAlts{}|$",
                     "|S|": r"$|\symSettings|$",
-                    "|I|": r"%|\symNumSig{}|%",
-                    "|I+|": r"%|\symNumSigPos{}|%",
-                    "|I-|": r"$|\symNumSigNeg{}|$",
+                    # The \symNumSig macros already include the surrounding |
+                    "|I|": r"\symNumSig{}",
+                    "|I+|": r"\symNumSigPos{}",
+                    "|I-|": r"\symNumSigNeg{}",
                     "|P|": r"$|\symMeasurements{}{}{}|$",
-                    "Range": "Impact Range",
+                    "Range": "Range",
                 },
-                index={"Name": ""},
             )
+            # Center all headers over their right-aligned columns
+            df.columns = [rf"\multicolumn{{1}}{{c}}{{{c}}}" for c in df.columns]
+            # An unnamed index avoids a second header row with "Name"
+            df.index.name = None
 
             kwargs["hrules"] = True
             kwargs["column_format"] = "lrrrrrrr"
             kwargs["caption"] = (
-                r"Summary of our findings for \RQref{1}."
-                r" For each project we list the total number of alternatives"
-                r" considered (\symNumAlts{}) and report for each metric the"
-                r" total number significant findings (\symNumSig{}),"
-                r" as well as the number of findings with an overall positive"
-                r" impact (\symNumSigPos{}) and negative impact"
-                r" (\symNumSigNeg{}) on the mean of the metric. In addition, "
-                r"we report the minimum and maximum mean performance change "
-                r"across all significant changes."
+                r"Summary of our findings for \RQref{1}. For each project, we"
+                r" list the total number of \confalts{} considered"
+                r" (\symNumAlts{}), the number of settings, i.e., combinations"
+                r" of workload, configuration, and performance metric"
+                r" ($|\symSettings|$), and the total number of measurements"
+                r" ($\symMeasurements{}{}{}$) collected. We report the total"
+                r" number of significant findings (\symNumSig{}), as well as"
+                r" the number of findings with an overall positive performance"
+                r" change (\symNumSigPos{}) and negative performance change"
+                r" (\symNumSigNeg{}), on average. In addition, we report the"
+                r" minimum and maximum mean performance change across all"
+                r" significant changes. For a subset of our subject systems"
+                r" (marked with *), we show a detailed view of the performance"
+                r" variations."
             )
             kwargs["label"] = "tab:rq1_summary"
         else:
