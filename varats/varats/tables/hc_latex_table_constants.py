@@ -25,6 +25,20 @@ CS_MAPPINGS = {
 }
 
 
+def format_latex_percent(value: float, number_format: str = ".2f") -> str:
+    r"""
+    Format a ratio as a LaTeX percentage in math mode.
+
+    The value is multiplied by 100 and followed by a half space and a percent
+    sign, e.g., ``0.5833`` becomes ``$58.33\\,\\%$``.
+
+    Args:
+        value: the ratio to format (1.0 corresponds to 100 %)
+        number_format: format spec for the number, e.g., ``"+.1f"``
+    """
+    return f"${value * 100:{number_format}}\\,\\%$"
+
+
 def reformat_project_column(
     df: pd.DataFrame, column_name: str = "project"
 ) -> pd.DataFrame:

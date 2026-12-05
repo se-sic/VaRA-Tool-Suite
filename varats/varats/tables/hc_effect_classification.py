@@ -20,6 +20,7 @@ from varats.tables.hc_latex_table_constants import (
     reformat_project_column,
     sort_df_by_project_domains,
 )
+from varats.ts_utils.cli_util import make_cli_option
 
 # Effect categories in the order they appear in the table
 NO_IMPACT = "NI"
@@ -165,7 +166,8 @@ class HCEffectClassificationTable(Table, table_name="hc_effect_classification"):
     - always negative effects (AN),
     - mixed, i.e., positive and negative, effects (ME).
     In addition, we report the total number of opportunities/alternatives
-    and a total row summing up all subject systems.
+    and, unless disabled with ``--no-total``, a total row summing up all
+    subject systems.
     """
 
     @staticmethod
@@ -203,7 +205,9 @@ class HCEffectClassificationTable(Table, table_name="hc_effect_classification"):
         df = self._compute_counts().reset_index()
         df = sort_df_by_project_domains(df, "project").set_index("project")
 
-        df.loc["Total"] = df.sum()
+        show_total = not self.table_kwargs.get("no_total", False)
+        if show_total:
+            df.loc["Total"] = df.sum()
 
         kwargs: dict[str, tp.Any] = {}
         if table_format.is_latex():
@@ -232,8 +236,9 @@ class HCEffectClassificationTable(Table, table_name="hc_effect_classification"):
 
             table = dataframe_to_table(df, table_format, **kwargs)
 
-            # Separate the total row from the subject systems
-            table = table.replace("\nTotal &", "\n\\midrule\nTotal &", 1)
+            if show_total:
+                # Separate the total row from the subject systems
+                table = table.replace("\nTotal &", "\n\\midrule\nTotal &", 1)
             if wrap_table:
                 # Wrap only after the post-processing above
                 table = wrap_table_in_latex_document(table)
@@ -251,7 +256,16 @@ class HCEffectClassificationTable(Table, table_name="hc_effect_classification"):
 
 
 class HCEffectClassificationTableGenerator(
-    TableGenerator, generator_name="hc_effect_classification", options=[]
+    TableGenerator,
+    generator_name="hc_effect_classification",
+    options=[
+        make_cli_option(
+            "--no-total",
+            is_flag=True,
+            default=False,
+            help="Do not add a total row summing up all subject systems.",
+        ),
+    ],
 ):
     """Generator for the HCEffectClassificationTable."""
 
