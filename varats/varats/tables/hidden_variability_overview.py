@@ -11,6 +11,7 @@ from junitparser import JUnitXml, junitparser
 from varats.data.cache_helper import cache_dataframe, load_cached_df_or_none
 from varats.data.databases.hidden_configurability_database import (
     aggregate_data_for_cs,
+    get_num_config_opportunities,
 )
 from varats.data.reports.hidden_configurability_report import (
     HiddenConfigurabilityReport,
@@ -28,9 +29,13 @@ from varats.report.multi_patch_report import MultiPatchReport
 from varats.report.report import ReportAggregate
 from varats.revision.revisions import get_processed_revisions_files
 from varats.table.table import Table
-from varats.table.table_utils import dataframe_to_table
+from varats.table.table_utils import (
+    dataframe_to_table,
+    wrap_table_in_latex_document,
+)
 from varats.table.tables import TableFormat, TableGenerator
 from varats.tables.hc_latex_table_constants import (
+    CS_MAPPINGS,
     reformat_project_column,
     sort_df_by_project_domains,
 )
@@ -125,6 +130,13 @@ class HiddenVariabilityOverviewTable(Table, table_name="hv_overview"):
                         f"{len(points)}/{excl_auto}/{excl_manual}/{conf_opps}"
                     )
 
+            # The defined patches are the source of truth for the number of
+            # opportunities; the tags of the points are only used for the
+            # per-category breakdown.
+            new_row["Configuration Opportunities"] = (
+                get_num_config_opportunities(case_study.project_cls)
+            )
+
             table_data.append(new_row)
 
         # Add dummy data for missing case studies to ensure consistent table
@@ -213,6 +225,9 @@ class HVProjectOverviewTable(Table, table_name="hv_project_overview"):
 
     __CACHE_ID = "hv_project_overview_table"
 
+    # Projects of the paper config that are not shown in the overview
+    __EXCLUDED_PROJECTS: tp.ClassVar[set[str]] = {"mysql"}
+
     def _cache_overview_df(self, project_name: str, df: pd.DataFrame) -> None:
         cache_dataframe(self.__CACHE_ID, project_name, df)
 
@@ -232,7 +247,11 @@ class HVProjectOverviewTable(Table, table_name="hv_project_overview"):
 
     def tabulate(self, table_format: TableFormat, wrap_table: bool) -> str:
         """Tabulates the subject system overview table."""
-        case_studies = get_loaded_paper_config().get_all_case_studies()
+        case_studies = [
+            cs
+            for cs in get_loaded_paper_config().get_all_case_studies()
+            if cs.project_name not in self.__EXCLUDED_PROJECTS
+        ]
 
         result_df = pd.DataFrame()
 
@@ -311,63 +330,93 @@ class HVProjectOverviewTable(Table, table_name="hv_project_overview"):
                     "Domain": cs.project_cls.DOMAIN,
                     "LOC": locs,
                     "|L|": report.get_num_configurability_points(),
-                    "|O|": sum(
-                        [
-                            len(p)
-                            for _, p in report.get_points_with_tag(
-                                "conf_opp"
-                            ).items()
-                        ]
-                    ),
+                    "|O|": get_num_config_opportunities(cs.project_cls),
                     "|S|": num_metrics * num_workloads * num_configs,
                 }
                 cs_df = pd.DataFrame([row])
                 self._cache_overview_df(cs.project_name, cs_df)
+
+            # Num opportunities from defined patch variations. Not taken from
+            # the cache, as cached values may stem from an older definition.
+            cs_df["|O|"] = get_num_config_opportunities(cs.project_cls)
             result_df = pd.concat([result_df, cs_df], ignore_index=True)
 
         df = result_df.reset_index(drop=True)
         # Sort by domain first, then by project name
         df = sort_df_by_project_domains(df, "Project", "Domain")
 
-        kwargs: dict[str, tp.Any] = {}
-        style = df.style.hide(axis="index")
         if table_format == TableFormat.LATEX:
-            # Format LOC with thousands separator
-            df["LOC"] = df["LOC"].apply(lambda x: f"{x:,}".replace(",", r"\,"))
-            df["|L|"] = df["|L|"].apply(lambda x: f"{x:,}".replace(",", r"\,"))
-
-            # Rename domain for HyTeg
-            df["Domain"] = df["Domain"].replace(
-                {"High Performance Application": "HPC"}
-            )
-
-            # Wrap project names in \textsc{}
-            df = reformat_project_column(df, column_name="Project")
-
-            # Rename columns for LaTeX
-            df = df.rename(
-                columns={
-                    "Project": "Project",
-                    "Domain": "Domain",
-                    "LOC": "LOC",
-                    "|L|": r"$|\symCanLocs{}|$",
-                    "|O|": r"$|\symConfOpps{}|$",
-                    "|S|": r"$|\symSubjectSystems{}|$",
-                }
-            )
-
-            kwargs["hrules"] = True
-            kwargs["caption"] = (
-                r"Overview of our subject systems grouped by domain. "
-                r"For each subject system, we report the total lines of code "
-                r"(LOC), the number of \canlocs{} ($|\symCanLocs{}|$), and the"
-                r" number of \conopps{} (|\symConfOpps|)."
-            )
-            kwargs["label"] = "tab:subject_systems"
+            return self._to_latex(df, wrap_table)
 
         return dataframe_to_table(
-            df, table_format, wrap_table=wrap_table, style=style, **kwargs
+            df,
+            table_format,
+            wrap_table=wrap_table,
+            style=df.style.hide(axis="index"),
         )
+
+    @staticmethod
+    def _to_latex(df: pd.DataFrame, wrap_table: bool) -> str:
+        """Format the overview table for the paper as LaTeX."""
+        kwargs: dict[str, tp.Any] = {}
+        # Format LOC with thousands separator
+        df["LOC"] = df["LOC"].apply(lambda x: f"{x:,}".replace(",", r"\,"))
+        df["|L|"] = df["|L|"].apply(lambda x: f"{x:,}".replace(",", r"\,"))
+
+        # Rename domain for HyTeg
+        df["Domain"] = df["Domain"].replace(
+            {
+                "High Performance Application": "HPC",
+                "High Performance Applications": "HPC",
+            }
+        )
+
+        # Replace project names with their macros; projects without a macro
+        # are wrapped in \tool{} instead
+        without_macro = ~df["Project"].isin(CS_MAPPINGS)
+        df.loc[without_macro, "Project"] = df.loc[
+            without_macro, "Project"
+        ].apply(lambda name: rf"\tool{{{name}}}")
+        df = reformat_project_column(df, column_name="Project")
+
+        # Rename columns for LaTeX
+        df = df.rename(
+            columns={
+                "Project": "Project",
+                "Domain": "Domain",
+                "LOC": "LOC",
+                "|L|": r"$|\symCanLocs|$",
+                "|O|": r"$|\symConfOpps|$",
+                "|S|": r"$|\symSettings|$",
+            }
+        )
+
+        kwargs["hrules"] = True
+        kwargs["column_format"] = r"lp{2.2cm}rrrr"
+        kwargs["caption"] = (
+            r"Overview of our subject systems grouped by domain. For each"
+            r" system, we show the total lines of code (LOC), the number of"
+            r" \canlocs{} ($|\symCanLocs|$), the number of \confopps{}"
+            r" ($|\symConfOpps|$), and the number of settings"
+            r" ($|\symSettings|$)."
+        )
+        kwargs["label"] = "tab:subject_systems"
+
+        # Create the style only after all changes, as renaming the columns
+        # creates a new dataframe
+        table = dataframe_to_table(
+            df, TableFormat.LATEX, style=df.style.hide(axis="index"), **kwargs
+        )
+        # Use a smaller font for the table (placed after the caption)
+        table = table.replace(
+            r"\label{tab:subject_systems}",
+            "\\scriptsize\n\\label{tab:subject_systems}",
+            1,
+        )
+        if wrap_table:
+            # Wrap only after inserting the font size
+            table = wrap_table_in_latex_document(table)
+        return table
 
 
 class HVProjectOverviewTableGenerator(

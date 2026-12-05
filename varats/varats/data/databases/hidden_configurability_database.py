@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 from scipy.stats import kruskal, mannwhitneyu, ttest_ind
 
+from varats.base.configuration import PatchVariationConfiguration
 from varats.data.cache_helper import cache_dataframe, load_cached_df_or_none
 from varats.data.reports.hidden_configurability_report import MPRTimeWLAggregate
 from varats.data.reports.testsuite_report import MPTestReport
@@ -29,8 +30,9 @@ from varats.experiments.vara.hidden_configurability_experiments import (
     variation_value_to_str,
 )
 from varats.paper.case_study import CaseStudy
-from varats.paper.paper_config import get_loaded_paper_config
+from varats.paper.paper_config import get_loaded_paper_config, get_paper_config
 from varats.paper_mgmt.case_study import get_case_study_file_name_filter
+from varats.project.varats_project import VProject
 from varats.projects.cpp_projects.duckdb import (
     DuckDBBenchmarkAggregate,
     DuckDBMPReport,
@@ -40,6 +42,7 @@ from varats.projects.cpp_projects.libzmq import (
     LibZMQWLAggregate,
 )
 from varats.revision.revisions import get_processed_revisions_files
+from varats.utils.config import load_configuration_map_for_case_study
 from varats.utils.testsuite_utils import TestResult
 
 if tp.TYPE_CHECKING:
@@ -61,6 +64,36 @@ ACTIVE_HV_PROJECTS = [
     "cryptominisat",
     "cadical",
 ]
+
+
+def get_num_patch_variations(project: VProject) -> int:
+    """Returns the number of patch variations for a given project."""
+    paper_config = get_paper_config()
+    case_study = paper_config.get_case_studies(project.NAME)[0]
+
+    config_map = load_configuration_map_for_case_study(
+        paper_config, case_study, PatchVariationConfiguration
+    )
+
+    config_ids = config_map.ids()
+
+    return len(config_ids)
+
+
+def get_num_config_opportunities(project: type[VProject]) -> int:
+    """
+    Returns the number of configuration opportunities of a project.
+
+    The patches defined in the project's patch variation configuration map are
+    the source of truth for the configuration opportunities: The map holds one
+    entry per opportunity plus one empty entry for the unmodified program.
+    Projects without defined patches have no opportunities.
+    """
+    try:
+        return max(get_num_patch_variations(project) - 1, 0)
+    except FileNotFoundError:
+        # No case study file with a configuration map for this project
+        return 0
 
 
 def extract_config_point(full_name: str) -> tuple[str, str]:

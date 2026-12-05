@@ -9,7 +9,9 @@ from varats.data.databases.hidden_configurability_database import (
     filter_baseline_rows,
     filter_for_significant_changes,
     get_all_data,
+    get_num_config_opportunities,
 )
+from varats.project.project_util import get_project_cls_by_name
 from varats.table.table import Table
 from varats.table.table_utils import (
     dataframe_to_table,
@@ -37,26 +39,19 @@ ALTERNATIVES = "Alternatives"
 # or alternative as always positive/negative
 MIN_IMPACTS_FOR_TREND = 3
 
-# A setting in which mixed effects are detected is defined by the workload and
-# the configuration. The metrics within such a setting are compared.
-_MIXED_EFFECT_SETTING = ["binary-wl", "config_id"]
-
 
 def _has_mixed_effects(sig_data: pd.DataFrame) -> bool:
     """
     Check for mixed effects.
 
-    Check whether, within the same setting, there is a significant positive
-    impact on one metric and a significant negative impact on another.
+    Check whether there is both a significant positive and a significant
+    negative impact (in any setting and on any metric).
 
     Args:
         sig_data: significant impacts of a single configuration alternative
     """
-    for _, group in sig_data.groupby(_MIXED_EFFECT_SETTING):
-        means = group["value_relative_mean"]
-        if (means > 0).any() and (means < 0).any():
-            return True
-    return False
+    means = sig_data["value_relative_mean"]
+    return bool((means > 0).any() and (means < 0).any())
 
 
 def _classify_trend(sig_data: pd.DataFrame) -> str | None:
@@ -79,8 +74,7 @@ def classify_alternatives(project_data: pd.DataFrame) -> pd.DataFrame:
     - NI: no significant impact in any setting and metric
     - AP: at least ``MIN_IMPACTS_FOR_TREND`` significant impacts, all positive
     - AN: at least ``MIN_IMPACTS_FOR_TREND`` significant impacts, all negative
-    - ME: a significant positive and a significant negative impact on
-      different metrics within the same setting (workload and configuration)
+    - ME: both significant positive and significant negative impacts
     Alternatives matching none of the categories are classified as ``None``.
 
     Returns:
@@ -165,9 +159,9 @@ class HCEffectClassificationTable(Table, table_name="hc_effect_classification"):
     - always positive effects (AP),
     - always negative effects (AN),
     - mixed, i.e., positive and negative, effects (ME).
-    In addition, we report the total number of opportunities/alternatives
-    and, unless disabled with ``--no-total``, a total row summing up all
-    subject systems.
+    In addition, we report the total number of opportunities (as defined by
+    the patches of each project) and alternatives and, unless disabled with
+    ``--no-total``, a total row summing up all subject systems.
     """
 
     @staticmethod
@@ -194,6 +188,11 @@ class HCEffectClassificationTable(Table, table_name="hc_effect_classification"):
             ]:
                 for key, value in _count_categories(classification).items():
                     row[(group, key)] = value
+            # The defined patches are the source of truth for the total
+            # number of opportunities (including unmeasured ones)
+            row[(OPPORTUNITIES, "total")] = get_num_config_opportunities(
+                get_project_cls_by_name(project)
+            )
             rows[project] = row
 
         df = pd.DataFrame.from_dict(rows, orient="index", columns=columns)
@@ -226,12 +225,12 @@ class HCEffectClassificationTable(Table, table_name="hc_effect_classification"):
                 r"report the total number ($\Sigma$) and the number of "
                 r"opportunities/alternatives without any significant effect "
                 r"(NI), with only positive effects (AP), with only negative "
-                r"effects (AN), and with mixed effects (ME). An opportunity "
-                r"has mixed effects if it has both positive and negative "
-                r"effects. An alternative has mixed effects if it has a "
-                r"positive effect on one metric and a negative effect on "
-                r"another metric in the same setting. For AP and AN, we require"
-                rf" at least {MIN_IMPACTS_FOR_TREND} significant effects."
+                r"effects (AN), and with mixed effects (ME), i.e., both "
+                r"significant positive and significant negative effects. For "
+                rf"AP and AN, we require at least {MIN_IMPACTS_FOR_TREND} "
+                r"significant effects. The total number of opportunities "
+                r"comprises all defined opportunities, including those "
+                r"without measurements."
             )
 
             table = dataframe_to_table(df, table_format, **kwargs)
