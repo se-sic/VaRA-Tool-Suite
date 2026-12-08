@@ -24,6 +24,31 @@ CS_MAPPINGS = {
     "DunePerfRegression": r"\dune{}",
 }
 
+# Plain display names of the projects (as rendered by the macros in the paper)
+# for non-LaTeX output, e.g., HTML tables of the supplement
+CS_DISPLAY_NAMES = {
+    "duckdb": "DuckDB",
+    "libzmq": "LibZMQ",
+    "7zip": "7-Zip",
+    "FastDownward": "FastDownward",
+    "cadical": "CaDiCaL",
+    "cryptominisat": "CryptoMiniSAT",
+    "lrzip": "lrzip",
+    "bzip2": "bzip2",
+    "brotli": "Brotli",
+    "xz": "xz",
+    "libvpx": "LibVPX",
+    "mariadb": "MariaDB",
+    "postgres": "PostgreSQL",
+    "x264": "x264",
+    "DunePerfRegression": "Dune",
+}
+
+
+def get_project_display_name(project_name: str) -> str:
+    """Returns the plain display name of a project for non-LaTeX output."""
+    return CS_DISPLAY_NAMES.get(project_name, project_name)
+
 
 # Shorthands for domains whose names are too long for the tables
 _DOMAIN_SHORTHANDS = {

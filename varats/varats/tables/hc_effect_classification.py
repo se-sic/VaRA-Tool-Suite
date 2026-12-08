@@ -19,6 +19,8 @@ from varats.table.table_utils import (
 )
 from varats.table.tables import TableFormat, TableGenerator
 from varats.tables.hc_latex_table_constants import (
+    get_project_display_name,
+    get_project_domain,
     reformat_project_column,
     sort_df_by_project_domains,
 )
@@ -35,9 +37,42 @@ CATEGORIES = [NO_IMPACT, ALWAYS_POSITIVE, ALWAYS_NEGATIVE, INCONSISTENT_EFFECTS]
 OPPORTUNITIES = "Opportunities"
 ALTERNATIVES = "Alternatives"
 
+# Label of the row summing up all subject systems
+TOTAL = "Total"
+
 # Minimum number of significant impacts required to consider an opportunity
 # or alternative as always positive/negative
 MIN_IMPACTS_FOR_TREND = 3
+
+
+_HTML_TABLE_CSS = (
+    "border-collapse: collapse; "
+    "font-family: -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif; "
+    "font-size: 0.9rem; margin: 1em 0;"
+)
+_HTML_CAPTION_CSS = (
+    "caption-side: top; text-align: left; max-width: 52em; "
+    "padding-bottom: 0.75em; line-height: 1.4;"
+)
+
+
+def _html_caption() -> str:
+    """Caption of the HTML table, including a legend of the categories."""
+    return (
+        "<b>Classification of the effects of configuration opportunities and "
+        "configuration alternatives per subject system.</b> "
+        "&Sigma;: total number; "
+        "NI: no significant effect; "
+        "AP: only positive effects; "
+        "AN: only negative effects; "
+        "IE: inconsistent effects. "
+        f"For AP and AN, we require at least {MIN_IMPACTS_FOR_TREND} "
+        "significant effects. Inconsistent effects comprise all other "
+        "opportunities/alternatives, i.e., those whose significant effects "
+        "point in both directions or are too few to establish a consistent "
+        "direction. The total number of opportunities comprises all defined "
+        "opportunities, including those without measurements."
+    )
 
 
 def _classify(sig_data: pd.DataFrame) -> str:
@@ -179,6 +214,125 @@ class HCEffectClassificationTable(Table, table_name="hc_effect_classification"):
         df.index.name = "project"
         return df.astype(int)
 
+    @staticmethod
+    def _to_latex(
+        df: pd.DataFrame,
+        table_format: TableFormat,
+        show_total: bool,
+        wrap_table: bool,
+    ) -> str:
+        df = reformat_project_column(df)
+        df = df.rename(columns={"total": r"$\Sigma$"}, level=1)
+        df.index.name = None
+        df.columns.names = [None, None]
+
+        table = dataframe_to_table(
+            df,
+            table_format,
+            hrules=True,
+            multicol_align="c",
+            column_format="l" + "r" * len(df.columns),
+            label="tab:hc_effect_classification",
+            caption=r"Classification of the effects of configuration "
+            r"opportunities and configuration alternatives per subject "
+            r"system. We report the total number ($\Sigma$) and the number "
+            r"of opportunities/alternatives without any significant effect "
+            r"(NI), with only positive effects (AP), with only negative "
+            r"effects (AN), and with inconsistent effects (IE). For AP and"
+            rf" AN, we require at least {MIN_IMPACTS_FOR_TREND} "
+            r"significant effects. Inconsistent effects comprise all "
+            r"other opportunities/alternatives, i.e., those whose "
+            r"significant effects point in both directions or are too "
+            r"few to establish a consistent direction. The total number "
+            r"of opportunities comprises all defined opportunities, "
+            r"including those without measurements.",
+        )
+
+        if show_total:
+            # Separate the total row from the subject systems
+            table = table.replace("\nTotal &", "\n\\midrule\nTotal &", 1)
+        if wrap_table:
+            # Wrap only after the post-processing above
+            table = wrap_table_in_latex_document(table)
+        return table
+
+    @staticmethod
+    def _to_html(
+        df: pd.DataFrame,
+        table_format: TableFormat,
+        show_total: bool,
+        wrap_table: bool,
+    ) -> str:
+        projects = [p for p in df.index if p != TOTAL]
+        domains = {p: get_project_domain(p) for p in projects}
+        df = df.rename(columns={"total": "\u03a3"}, level=1)
+        df.insert(0, ("", "Domain"), [domains.get(p, "") for p in df.index])
+        df.index = [get_project_display_name(p) for p in df.index]
+        df.columns.names = [None, None]
+
+        # Column positions of the first column of each group (for separators)
+        group_starts = [
+            df.columns.get_loc((group, "\u03a3"))
+            for group in (OPPORTUNITIES, ALTERNATIVES)
+        ]
+        styles: list[dict[str, tp.Any]] = [
+            {"selector": "", "props": _HTML_TABLE_CSS},
+            {"selector": "caption", "props": _HTML_CAPTION_CSS},
+            {"selector": "th, td", "props": "padding: 0.25em 0.6em;"},
+            {
+                "selector": "thead tr:first-child th",
+                "props": "border-top: 2px solid #333;",
+            },
+            {
+                "selector": "thead tr:last-child th",
+                "props": "border-bottom: 1px solid #333;",
+            },
+            {"selector": "th.col_heading", "props": "text-align: center;"},
+            {"selector": "th.row_heading", "props": "text-align: left;"},
+            {
+                "selector": "td",
+                "props": "text-align: right; "
+                "font-variant-numeric: tabular-nums;",
+            },
+            # Domain column (header and cells) is text, not numbers
+            {
+                "selector": "td.col0, th.col_heading.col0",
+                "props": "text-align: left;",
+            },
+            {
+                "selector": "tbody tr:nth-child(even)",
+                "props": "background-color: #f4f4f4;",
+            },
+            {
+                "selector": "tbody tr:last-child th, tbody tr:last-child td",
+                "props": "border-bottom: 2px solid #333;",
+            },
+        ]
+        for col in group_starts:
+            styles.append(
+                {
+                    "selector": f".col{col}",
+                    "props": "border-left: 1px solid #999;",
+                }
+            )
+        if show_total:
+            total_row = len(df.index) - 1
+            styles.append(
+                {
+                    "selector": f"th.row{total_row}, td.row{total_row}",
+                    "props": "font-weight: bold; border-top: 1px solid #333;",
+                }
+            )
+
+        style = (
+            df.style.set_uuid("hc_effect_classification")
+            .set_table_styles(styles)
+            .set_caption(_html_caption())
+        )
+        return dataframe_to_table(
+            df, table_format, style=style, doctype_html=wrap_table
+        )
+
     def tabulate(self, table_format: TableFormat, wrap_table: bool) -> str:
         """Main table logic."""
         df = self._compute_counts().reset_index()
@@ -186,54 +340,20 @@ class HCEffectClassificationTable(Table, table_name="hc_effect_classification"):
 
         show_total = not self.table_kwargs.get("no_total", False)
         if show_total:
-            df.loc["Total"] = df.sum()
+            df.loc[TOTAL] = df.sum()
 
-        kwargs: dict[str, tp.Any] = {}
         if table_format.is_latex():
-            df = reformat_project_column(df)
-            df = df.rename(columns={"total": r"$\Sigma$"}, level=1)
-            df.index.name = None
-            df.columns.names = [None, None]
+            return self._to_latex(df, table_format, show_total, wrap_table)
+        if table_format.is_html():
+            return self._to_html(df, table_format, show_total, wrap_table)
 
-            kwargs["hrules"] = True
-            kwargs["multicol_align"] = "c"
-            kwargs["column_format"] = "l" + "r" * len(df.columns)
-            kwargs["label"] = "tab:hc_effect_classification"
-            kwargs["caption"] = (
-                r"Classification of the effects of configuration opportunities"
-                r" and configuration alternatives per subject system. We "
-                r"report the total number ($\Sigma$) and the number of "
-                r"opportunities/alternatives without any significant effect "
-                r"(NI), with only positive effects (AP), with only negative "
-                r"effects (AN), and with inconsistent effects (IE). For AP and"
-                rf" AN, we require at least {MIN_IMPACTS_FOR_TREND} "
-                r"significant effects. Inconsistent effects comprise all "
-                r"other opportunities/alternatives, i.e., those whose "
-                r"significant effects point in both directions or are too "
-                r"few to establish a consistent direction. The total number "
-                r"of opportunities comprises all defined opportunities, "
-                r"including those without measurements."
-            )
-
-            table = dataframe_to_table(df, table_format, **kwargs)
-
-            if show_total:
-                # Separate the total row from the subject systems
-                table = table.replace("\nTotal &", "\n\\midrule\nTotal &", 1)
-            if wrap_table:
-                # Wrap only after the post-processing above
-                table = wrap_table_in_latex_document(table)
-            return table
-
-        # Flatten the column multi-index for non-LaTeX formats
+        # Flatten the column multi-index for other (plain-text) formats
         df.columns = [
             f"{'CO' if group == OPPORTUNITIES else 'CA'} {cat}"
             for group, cat in df.columns
         ]
         df.index.name = "Project"
-        return dataframe_to_table(
-            df, table_format, wrap_table=wrap_table, **kwargs
-        )
+        return dataframe_to_table(df, table_format, wrap_table=wrap_table)
 
 
 class HCEffectClassificationTableGenerator(
