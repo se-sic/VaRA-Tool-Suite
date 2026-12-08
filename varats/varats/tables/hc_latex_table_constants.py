@@ -25,6 +25,20 @@ CS_MAPPINGS = {
 }
 
 
+# Shorthands for domains whose names are too long for the tables
+_DOMAIN_SHORTHANDS = {
+    "High Performance Application": "HPC",
+    "High Performance Applications": "HPC",
+}
+
+
+def get_project_domain(project_name: str) -> str:
+    """Returns the (possibly shortened) domain name of a project."""
+    domain = get_project_cls_by_name(project_name).DOMAIN
+    name = str(getattr(domain, "value", domain))
+    return _DOMAIN_SHORTHANDS.get(name, name)
+
+
 def format_latex_percent(value: float, number_format: str = ".2f") -> str:
     r"""
     Format a ratio as a LaTeX percentage in math mode.

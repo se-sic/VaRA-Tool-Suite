@@ -10,7 +10,6 @@ from varats.experiments.vara.hidden_configurability_experiments import (
     _PROJECT_WORKLOADS,
 )
 from varats.paper.paper_config import get_loaded_paper_config
-from varats.project.project_util import get_project_cls_by_name
 from varats.table.table import Table
 from varats.table.table_utils import (
     dataframe_to_table,
@@ -19,6 +18,7 @@ from varats.table.table_utils import (
 from varats.table.tables import TableFormat, TableGenerator
 from varats.tables.hc_latex_table_constants import (
     format_latex_percent,
+    get_project_domain,
     reformat_project_column,
     sort_df_by_project_domains,
 )
@@ -151,19 +151,7 @@ class HCPerfSensitivityTable(Table, table_name="hc_perf_sensitivity"):
         )
 
         # Add the domain of each project (as in the project overview table)
-        df["domain"] = (
-            df["project"]
-            .apply(
-                lambda project: str(
-                    getattr(
-                        get_project_cls_by_name(project).DOMAIN,
-                        "value",
-                        get_project_cls_by_name(project).DOMAIN,
-                    )
-                )
-            )
-            .replace({"High Performance Application": "HPC"})
-        )
+        df["domain"] = df["project"].apply(get_project_domain)
 
         columns = ["project", "domain"]
         for _, prefix, noun in _RQ_GROUPS:

@@ -28,8 +28,8 @@ from varats.ts_utils.cli_util import make_cli_option
 NO_IMPACT = "NI"
 ALWAYS_POSITIVE = "AP"
 ALWAYS_NEGATIVE = "AN"
-MIXED_EFFECTS = "ME"
-CATEGORIES = [NO_IMPACT, ALWAYS_POSITIVE, ALWAYS_NEGATIVE, MIXED_EFFECTS]
+INCONSISTENT_EFFECTS = "IE"
+CATEGORIES = [NO_IMPACT, ALWAYS_POSITIVE, ALWAYS_NEGATIVE, INCONSISTENT_EFFECTS]
 
 # Column groups of the table
 OPPORTUNITIES = "Opportunities"
@@ -40,42 +40,37 @@ ALTERNATIVES = "Alternatives"
 MIN_IMPACTS_FOR_TREND = 3
 
 
-def _has_mixed_effects(sig_data: pd.DataFrame) -> bool:
+def _classify(sig_data: pd.DataFrame) -> str:
     """
-    Check for mixed effects.
+    Classify the significant impacts of an opportunity or alternative.
 
-    Check whether there is both a significant positive and a significant
-    negative impact (in any setting and on any metric).
+    The categories are:
+    - NI: no significant impact
+    - AP: at least ``MIN_IMPACTS_FOR_TREND`` significant impacts, all positive
+    - AN: at least ``MIN_IMPACTS_FOR_TREND`` significant impacts, all negative
+    - IE: all others, i.e., significant impacts that are not consistently
+      positive or negative. Either the impacts point in both directions, or
+      there are too few impacts to establish a consistent direction.
 
     Args:
-        sig_data: significant impacts of a single configuration alternative
+        sig_data: significant impacts of a single opportunity or alternative
     """
+    if sig_data.empty:
+        return NO_IMPACT
     means = sig_data["value_relative_mean"]
-    return bool((means > 0).any() and (means < 0).any())
-
-
-def _classify_trend(sig_data: pd.DataFrame) -> str | None:
-    """Classify significant impacts as always positive/negative, if any."""
-    if len(sig_data) < MIN_IMPACTS_FOR_TREND:
-        return None
-    means = sig_data["value_relative_mean"]
-    if (means > 0).all():
-        return ALWAYS_POSITIVE
-    if (means < 0).all():
-        return ALWAYS_NEGATIVE
-    return None
+    if len(sig_data) >= MIN_IMPACTS_FOR_TREND:
+        if (means > 0).all():
+            return ALWAYS_POSITIVE
+        if (means < 0).all():
+            return ALWAYS_NEGATIVE
+    return INCONSISTENT_EFFECTS
 
 
 def classify_alternatives(project_data: pd.DataFrame) -> pd.DataFrame:
     """
     Classify every configuration alternative of a project.
 
-    Each alternative is assigned at most one category:
-    - NI: no significant impact in any setting and metric
-    - AP: at least ``MIN_IMPACTS_FOR_TREND`` significant impacts, all positive
-    - AN: at least ``MIN_IMPACTS_FOR_TREND`` significant impacts, all negative
-    - ME: both significant positive and significant negative impacts
-    Alternatives matching none of the categories are classified as ``None``.
+    See ``_classify`` for the categories.
 
     Returns:
         dataframe with columns config_opportunity, variation, and category
@@ -90,16 +85,12 @@ def classify_alternatives(project_data: pd.DataFrame) -> pd.DataFrame:
             (sig_data["config_opportunity"] == co)
             & (sig_data["variation"] == ca)
         ]
-
-        if ca_sig_data.empty:
-            category = NO_IMPACT
-        elif _has_mixed_effects(ca_sig_data):
-            category = MIXED_EFFECTS
-        else:
-            category = _classify_trend(ca_sig_data)
-
         rows.append(
-            {"config_opportunity": co, "variation": ca, "category": category}
+            {
+                "config_opportunity": co,
+                "variation": ca,
+                "category": _classify(ca_sig_data),
+            }
         )
 
     return pd.DataFrame(
@@ -109,35 +100,24 @@ def classify_alternatives(project_data: pd.DataFrame) -> pd.DataFrame:
 
 def classify_opportunities(project_data: pd.DataFrame) -> pd.DataFrame:
     """
-    Classify every configuration opportunity of a project.
+    Classify every (measured) configuration opportunity of a project.
 
-    Each opportunity is assigned at most one category:
-    - NI: no significant impact for any of its alternatives
-    - AP: at least ``MIN_IMPACTS_FOR_TREND`` significant impacts, all positive
-    - AN: at least ``MIN_IMPACTS_FOR_TREND`` significant impacts, all negative
-    - ME: significant impacts that are neither all positive nor all negative
-    Opportunities matching none of the categories (i.e., fewer than
-    ``MIN_IMPACTS_FOR_TREND`` significant impacts, all with the same sign) are
-    classified as ``None``.
+    See ``_classify`` for the categories.
 
     Returns:
         dataframe with columns config_opportunity and category
     """
     sig_data = filter_for_significant_changes(project_data)
 
-    rows = []
-    for co in project_data["config_opportunity"].unique():
-        co_sig_data = sig_data[sig_data["config_opportunity"] == co]
-        means = co_sig_data["value_relative_mean"]
-
-        if co_sig_data.empty:
-            category = NO_IMPACT
-        elif (means > 0).any() and (means < 0).any():
-            category = MIXED_EFFECTS
-        else:
-            category = _classify_trend(co_sig_data)
-
-        rows.append({"config_opportunity": co, "category": category})
+    rows = [
+        {
+            "config_opportunity": co,
+            "category": _classify(
+                sig_data[sig_data["config_opportunity"] == co]
+            ),
+        }
+        for co in project_data["config_opportunity"].unique()
+    ]
 
     return pd.DataFrame(rows, columns=["config_opportunity", "category"])
 
@@ -158,7 +138,7 @@ class HCEffectClassificationTable(Table, table_name="hc_effect_classification"):
     - no significant effects (NI),
     - always positive effects (AP),
     - always negative effects (AN),
-    - mixed, i.e., positive and negative, effects (ME).
+    - inconsistent effects (IE), i.e., all others.
     In addition, we report the total number of opportunities (as defined by
     the patches of each project) and alternatives and, unless disabled with
     ``--no-total``, a total row summing up all subject systems.
@@ -225,12 +205,14 @@ class HCEffectClassificationTable(Table, table_name="hc_effect_classification"):
                 r"report the total number ($\Sigma$) and the number of "
                 r"opportunities/alternatives without any significant effect "
                 r"(NI), with only positive effects (AP), with only negative "
-                r"effects (AN), and with mixed effects (ME), i.e., both "
-                r"significant positive and significant negative effects. For "
-                rf"AP and AN, we require at least {MIN_IMPACTS_FOR_TREND} "
-                r"significant effects. The total number of opportunities "
-                r"comprises all defined opportunities, including those "
-                r"without measurements."
+                r"effects (AN), and with inconsistent effects (IE). For AP and"
+                rf" AN, we require at least {MIN_IMPACTS_FOR_TREND} "
+                r"significant effects. Inconsistent effects comprise all "
+                r"other opportunities/alternatives, i.e., those whose "
+                r"significant effects point in both directions or are too "
+                r"few to establish a consistent direction. The total number "
+                r"of opportunities comprises all defined opportunities, "
+                r"including those without measurements."
             )
 
             table = dataframe_to_table(df, table_format, **kwargs)

@@ -21,6 +21,7 @@ from varats.table.table_utils import dataframe_to_table
 from varats.table.tables import TableFormat, TableGenerator
 from varats.tables.hc_latex_table_constants import (
     format_latex_percent,
+    get_project_domain,
     reformat_project_column,
     sort_df_by_project_domains,
 )
@@ -391,6 +392,8 @@ class HCPerfSummaryTable(Table, table_name="hc_perf_summary"):
                 "postgres",
             }
             starred_mask = df["Name"].isin(starred_projects)
+            # Domain column next to the project name
+            df.insert(1, "Domain", df["Name"].apply(get_project_domain))
             reformat_project_column(df, column_name="Name")
             df.loc[starred_mask, "Name"] = df.loc[starred_mask, "Name"] + "*"
             df = df.set_index("Name")
@@ -436,7 +439,7 @@ class HCPerfSummaryTable(Table, table_name="hc_perf_summary"):
             df.index.name = None
 
             kwargs["hrules"] = True
-            kwargs["column_format"] = "lrrrrrrr"
+            kwargs["column_format"] = "llrrrrrrr"
             kwargs["caption"] = (
                 r"Summary of our findings for \RQref{1}. For each project, we"
                 r" list the total number of \confalts{} considered"
