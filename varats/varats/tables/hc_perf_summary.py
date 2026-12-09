@@ -17,14 +17,20 @@ from varats.experiments.vara.hidden_configurability_experiments import (
 )
 from varats.paper.paper_config import get_loaded_paper_config
 from varats.table.table import Table
-from varats.table.table_utils import dataframe_to_table
+from varats.table.table_utils import (
+    dataframe_to_table,
+    wrap_table_in_latex_document,
+)
 from varats.table.tables import TableFormat, TableGenerator
 from varats.tables.hc_latex_table_constants import (
+    TOTAL_LABEL,
+    add_latex_total_rule,
     format_latex_percent,
     get_project_domain,
     reformat_project_column,
     sort_df_by_project_domains,
 )
+from varats.ts_utils.cli_util import make_cli_option
 
 
 def _extract_significance_data_for_subset(
@@ -281,9 +287,26 @@ class HCPerfSummaryTable(Table, table_name="hc_perf_summary"):
     - The number of significant positive impacts (|I+|)
     - The number of significant negative impacts (|I-|)
     - The range of performance impacts (min, max)
+
+    With ``--show-total``, a total row summing up all subject systems is added.
     """
 
-    def tabulate(self, table_format: TableFormat, wrap_table: bool) -> str:
+    @staticmethod
+    def _total_row(df: pd.DataFrame) -> dict[str, tp.Any]:
+        """Sum up all subject systems; the range spans all of them."""
+        row: dict[str, tp.Any] = {"Name": TOTAL_LABEL}
+        for col in ["|A|", "|S|", "|P|", "|I|", "|I+|", "|I-|"]:
+            row[col] = int(df[col].sum())
+
+        ranges = [r for r in df["Range"] if "N/A" not in r]
+        row["Range"] = (
+            (min(r[0] for r in ranges), max(r[1] for r in ranges))
+            if ranges
+            else ("N/A", "N/A")
+        )
+        return row
+
+    def tabulate(self, table_format: TableFormat, wrap_table: bool) -> str:  # noqa: PLR0915
         """Tabulates the HC Performance Summary Table."""
         case_studies = get_loaded_paper_config().get_all_case_studies()
 
@@ -380,6 +403,12 @@ class HCPerfSummaryTable(Table, table_name="hc_perf_summary"):
 
         df = sort_df_by_project_domains(df, "Name")
 
+        show_total = self.table_kwargs.get("show_total", False)
+        if show_total:
+            df = pd.concat(
+                [df, pd.DataFrame([self._total_row(df)])], ignore_index=True
+            )
+
         kwargs: dict[str, tp.Any] = {}
         if table_format == TableFormat.LATEX:
             # Mark selected projects with an asterisk (match on raw names
@@ -393,7 +422,13 @@ class HCPerfSummaryTable(Table, table_name="hc_perf_summary"):
             }
             starred_mask = df["Name"].isin(starred_projects)
             # Domain column next to the project name
-            df.insert(1, "Domain", df["Name"].apply(get_project_domain))
+            df.insert(
+                1,
+                "Domain",
+                df["Name"].apply(
+                    lambda n: "" if n == TOTAL_LABEL else get_project_domain(n)
+                ),
+            )
             reformat_project_column(df, column_name="Name")
             df.loc[starred_mask, "Name"] = df.loc[starred_mask, "Name"] + "*"
             df = df.set_index("Name")
@@ -469,13 +504,31 @@ class HCPerfSummaryTable(Table, table_name="hc_perf_summary"):
 
             df["Range"] = df["Range"].apply(format_range)
 
+        if table_format == TableFormat.LATEX and show_total:
+            table = add_latex_total_rule(
+                dataframe_to_table(df, table_format, **kwargs)
+            )
+            if wrap_table:
+                # Wrap only after inserting the rule
+                table = wrap_table_in_latex_document(table)
+            return table
+
         return dataframe_to_table(
             df, table_format, wrap_table=wrap_table, **kwargs
         )
 
 
 class HCPerfSummaryGenerator(
-    TableGenerator, generator_name="hc_perf_summary", options=[]
+    TableGenerator,
+    generator_name="hc_perf_summary",
+    options=[
+        make_cli_option(
+            "--show-total",
+            is_flag=True,
+            default=False,
+            help="Add a total row summing up all subject systems.",
+        ),
+    ],
 ):
     """Generator for the HC Performance Summary Table."""
 

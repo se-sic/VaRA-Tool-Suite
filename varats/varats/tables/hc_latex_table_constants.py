@@ -45,6 +45,17 @@ CS_DISPLAY_NAMES = {
 }
 
 
+# Label of the (optional) total row of the tables
+TOTAL_LABEL = "Total"
+
+
+def add_latex_total_rule(table: str) -> str:
+    """Insert a rule above the total row of a rendered LaTeX table."""
+    return table.replace(
+        f"\n{TOTAL_LABEL} &", f"\n\\midrule\n{TOTAL_LABEL} &", 1
+    )
+
+
 def get_project_display_name(project_name: str) -> str:
     """Returns the plain display name of a project for non-LaTeX output."""
     return CS_DISPLAY_NAMES.get(project_name, project_name)

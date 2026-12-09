@@ -36,6 +36,8 @@ from varats.table.table_utils import (
 from varats.table.tables import TableFormat, TableGenerator
 from varats.tables.hc_latex_table_constants import (
     CS_MAPPINGS,
+    TOTAL_LABEL,
+    add_latex_total_rule,
     reformat_project_column,
     sort_df_by_project_domains,
 )
@@ -345,8 +347,15 @@ class HVProjectOverviewTable(Table, table_name="hv_project_overview"):
         # Sort by domain first, then by project name
         df = sort_df_by_project_domains(df, "Project", "Domain")
 
+        show_total = self.table_kwargs.get("show_total", False)
+        if show_total:
+            total_row = {"Project": TOTAL_LABEL, "Domain": ""}
+            for col in ["LOC", "|L|", "|O|", "|S|"]:
+                total_row[col] = int(df[col].sum())
+            df = pd.concat([df, pd.DataFrame([total_row])], ignore_index=True)
+
         if table_format == TableFormat.LATEX:
-            return self._to_latex(df, wrap_table)
+            return self._to_latex(df, wrap_table, show_total)
 
         return dataframe_to_table(
             df,
@@ -356,7 +365,9 @@ class HVProjectOverviewTable(Table, table_name="hv_project_overview"):
         )
 
     @staticmethod
-    def _to_latex(df: pd.DataFrame, wrap_table: bool) -> str:
+    def _to_latex(
+        df: pd.DataFrame, wrap_table: bool, show_total: bool = False
+    ) -> str:
         """Format the overview table for the paper as LaTeX."""
         kwargs: dict[str, tp.Any] = {}
         # Format LOC with thousands separator
@@ -372,8 +383,10 @@ class HVProjectOverviewTable(Table, table_name="hv_project_overview"):
         )
 
         # Replace project names with their macros; projects without a macro
-        # are wrapped in \tool{} instead
-        without_macro = ~df["Project"].isin(CS_MAPPINGS)
+        # are wrapped in \tool{} instead (except for the total row)
+        without_macro = ~df["Project"].isin(CS_MAPPINGS) & (
+            df["Project"] != TOTAL_LABEL
+        )
         df.loc[without_macro, "Project"] = df.loc[
             without_macro, "Project"
         ].apply(lambda name: rf"\tool{{{name}}}")
@@ -413,6 +426,8 @@ class HVProjectOverviewTable(Table, table_name="hv_project_overview"):
             "\\scriptsize\n\\label{tab:subject_systems}",
             1,
         )
+        if show_total:
+            table = add_latex_total_rule(table)
         if wrap_table:
             # Wrap only after inserting the font size
             table = wrap_table_in_latex_document(table)
@@ -420,7 +435,16 @@ class HVProjectOverviewTable(Table, table_name="hv_project_overview"):
 
 
 class HVProjectOverviewTableGenerator(
-    TableGenerator, generator_name="hv_project_overview", options=[]
+    TableGenerator,
+    generator_name="hv_project_overview",
+    options=[
+        make_cli_option(
+            "--show-total",
+            is_flag=True,
+            default=False,
+            help="Add a total row summing up all subject systems.",
+        ),
+    ],
 ):
     """Generator for the subject system overview table."""
 

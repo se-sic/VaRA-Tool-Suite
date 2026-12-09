@@ -17,11 +17,14 @@ from varats.table.table_utils import (
 )
 from varats.table.tables import TableFormat, TableGenerator
 from varats.tables.hc_latex_table_constants import (
+    TOTAL_LABEL,
+    add_latex_total_rule,
     format_latex_percent,
     get_project_domain,
     reformat_project_column,
     sort_df_by_project_domains,
 )
+from varats.ts_utils.cli_util import make_cli_option
 
 # Column groups of the LaTeX table: (research question, prefix of the range
 # columns, suffix of the significance columns)
@@ -89,7 +92,24 @@ class HCPerfSensitivityTable(Table, table_name="hc_perf_sensitivity"):
         and their relative share of all settings/alternatives.
       - Range (pp): The minimum and maximum performance range observed
         across all significant settings/alternatives.
+
+    With ``--show-total``, a total row summing up all subject systems is added.
     """
+
+    @staticmethod
+    def _total_row(df: pd.DataFrame) -> dict:
+        """Sum up all subject systems; the ranges span all of them."""
+        row: dict = {"project": TOTAL_LABEL}
+        for _, prefix, noun in _RQ_GROUPS:
+            for col in (
+                f"num_{noun}",
+                f"num_sig_{noun}",
+                f"num_{noun}_total",
+            ):
+                row[col] = int(df[col].sum())
+            row[f"min_{prefix}_range"] = df[f"min_{prefix}_range"].min()
+            row[f"max_{prefix}_range"] = df[f"max_{prefix}_range"].max()
+        return row
 
     def _style_for_latex(self, df):
         kwargs: dict = {
@@ -151,7 +171,9 @@ class HCPerfSensitivityTable(Table, table_name="hc_perf_sensitivity"):
         )
 
         # Add the domain of each project (as in the project overview table)
-        df["domain"] = df["project"].apply(get_project_domain)
+        df["domain"] = df["project"].apply(
+            lambda p: "" if p == TOTAL_LABEL else get_project_domain(p)
+        )
 
         columns = ["project", "domain"]
         for _, prefix, noun in _RQ_GROUPS:
@@ -171,7 +193,7 @@ class HCPerfSensitivityTable(Table, table_name="hc_perf_sensitivity"):
             _RQ_GROUPS
         )
 
-        df = sort_df_by_project_domains(df, "project")
+        # Rows are already sorted by domain in tabulate()
         df = reformat_project_column(df)
 
         # The column names are replaced by _latex_header() after rendering
@@ -200,12 +222,22 @@ class HCPerfSensitivityTable(Table, table_name="hc_perf_sensitivity"):
             full_data = pd.concat([full_data, cs_data], ignore_index=True)
 
         kruskal_results = calculate_kruskal_wallis_summary(full_data)
+        kruskal_results = sort_df_by_project_domains(kruskal_results, "project")
+
+        show_total = self.table_kwargs.get("show_total", False)
+        if show_total:
+            total_row = pd.DataFrame([self._total_row(kruskal_results)])
+            kruskal_results = pd.concat(
+                [kruskal_results, total_row], ignore_index=True
+            )
 
         if table_format == TableFormat.LATEX:
             kruskal_results, kwargs = self._style_for_latex(kruskal_results)
             table = _replace_latex_header(
                 dataframe_to_table(kruskal_results, table_format, **kwargs)
             )
+            if show_total:
+                table = add_latex_total_rule(table)
             if wrap_table:
                 # Wrap only after replacing the header
                 table = wrap_table_in_latex_document(table)
@@ -217,7 +249,16 @@ class HCPerfSensitivityTable(Table, table_name="hc_perf_sensitivity"):
 
 
 class HCPerfSensitivityTableGenerator(
-    TableGenerator, generator_name="hc_perf_sensitivity", options=[]
+    TableGenerator,
+    generator_name="hc_perf_sensitivity",
+    options=[
+        make_cli_option(
+            "--show-total",
+            is_flag=True,
+            default=False,
+            help="Add a total row summing up all subject systems.",
+        ),
+    ],
 ):
     """Generator for the HCPerfSensitivityTable."""
 
