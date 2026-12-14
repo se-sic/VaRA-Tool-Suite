@@ -23,6 +23,7 @@ from varats.experiments.vara.hidden_configurability_experiments import (
     MPTextReport,
     TestPatchVariations,
 )
+from varats.paper.case_study import CaseStudy
 from varats.paper.paper_config import get_loaded_paper_config
 from varats.project.project_util import get_local_project_repo
 from varats.report.multi_patch_report import MultiPatchReport
@@ -222,6 +223,45 @@ class HiddenVariabilityOverviewTableGenerator(
         ]
 
 
+def _num_metrics_for_workload(project_name: str, workload: str) -> int:
+    """Number of performance metrics measured for a workload of a project."""
+    if project_name == "duckdb":
+        return 1
+
+    # Wall clock time and max resident size are measured for every workload
+    num_metrics = 2
+
+    if project_name == "libzmq":
+        # The libzmq benchmarks additionally report benchmark-specific metrics
+        if workload.startswith(("bench-inproc-lat", "bench-inproc-thr")):
+            # latency or throughput_mb
+            num_metrics += 1
+        elif workload == "bench-radix-tree":
+            # trie_lookup_time and radix_tree_time
+            num_metrics += 2
+
+    return num_metrics
+
+
+def _num_settings(cs: CaseStudy) -> int:
+    """
+    Number of settings of a case study.
+
+    A setting is a combination of configuration, workload, and the performance
+    metric measured for that workload.
+    """
+    num_configs = len(cs.get_config_ids_for_revision(cs.revisions[0]))
+    if num_configs == 0:
+        # Just the default configuration
+        num_configs = 1
+
+    workloads = _PROJECT_WORKLOADS.get(cs.project_name, [])
+
+    return num_configs * sum(
+        _num_metrics_for_workload(cs.project_name, wl) for wl in workloads
+    )
+
+
 class HVProjectOverviewTable(Table, table_name="hv_project_overview"):
     """Overview of the subject systems used in the hidden variability study."""
 
@@ -307,40 +347,22 @@ class HVProjectOverviewTable(Table, table_name="hv_project_overview"):
                         )
                         locs += calc_repo_loc(sm_repo, "HEAD")
 
-                num_configs = len(
-                    cs.get_config_ids_for_revision(cs.revisions[0])
-                )
-                if num_configs == 0:
-                    # Just the default configuration
-                    num_configs = 1
-
-                num_workloads = (
-                    len(_PROJECT_WORKLOADS[cs.project_name])
-                    if cs.project_name in _PROJECT_WORKLOADS
-                    else 0
-                )
-
-                num_metrics = 2  # Manually set
-                if cs.project_name == "duckdb":
-                    num_metrics = 1
-
-                if cs.project_name == "libzmq":
-                    num_metrics = 6
-
                 row = {
                     "Project": cs.project_name,
                     "Domain": cs.project_cls.DOMAIN,
                     "LOC": locs,
                     "|L|": report.get_num_configurability_points(),
                     "|O|": get_num_config_opportunities(cs.project_cls),
-                    "|S|": num_metrics * num_workloads * num_configs,
+                    "|S|": _num_settings(cs),
                 }
                 cs_df = pd.DataFrame([row])
                 self._cache_overview_df(cs.project_name, cs_df)
 
-            # Num opportunities from defined patch variations. Not taken from
-            # the cache, as cached values may stem from an older definition.
+            # Num opportunities from defined patch variations and number of
+            # settings from defined workloads. Not taken from the cache, as
+            # cached values may stem from an older definition.
             cs_df["|O|"] = get_num_config_opportunities(cs.project_cls)
+            cs_df["|S|"] = _num_settings(cs)
             result_df = pd.concat([result_df, cs_df], ignore_index=True)
 
         df = result_df.reset_index(drop=True)

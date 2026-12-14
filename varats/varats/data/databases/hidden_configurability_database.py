@@ -217,6 +217,19 @@ def get_data_for_single_config(
         if not result_df.empty:
             _cache_df(result_df, cs.project_name, config_id)
 
+    if cs.project_name == "libzmq" and not result_df.empty:
+        # The results contain measurements of workloads that are no longer
+        # defined (e.g., "bench-inproc-thr" without a message size), which
+        # would otherwise show up as additional settings.
+        defined_wl = result_df["binary-wl"].isin(_PROJECT_WORKLOADS["libzmq"])
+        if not defined_wl.all():
+            print(
+                f"Dropping {(~defined_wl).sum()} rows of undefined libzmq "
+                f"workloads: "
+                f"{sorted(result_df.loc[~defined_wl, 'binary-wl'].unique())}"
+            )
+            result_df = result_df[defined_wl]
+
     # Report all rows where the value column has at least 10 measurements,
     # We should look into these and repeat the measurements if possible
     false_rows = result_df[result_df["value"].apply(lambda x: len(x) < 10)]
