@@ -23,11 +23,148 @@ from varats.ts_utils.cli_util import make_cli_option
 from varats.utils.exceptions import UnsupportedOperation
 from varats.utils.git_util import FullCommitHash
 
+# Must be changed whenever the granularity of the cached shares changes
+_SHARES_CACHE_ID = "HC-SIG-SHARES-PER-SETTING"
+
+_SHARE_COLUMNS = [
+    "project",
+    "binary-wl",
+    "metric",
+    "config_id",
+    "config_opportunity",
+    "share",
+]
+
+
+def _load_cached_shares() -> pd.DataFrame | None:
+    dtypes = {
+        "project": "str",
+        "binary-wl": "str",
+        "metric": "str",
+        "config_id": "int",
+        "config_opportunity": "str",
+        "share": "float",
+    }
+    df = load_cached_df_or_none(_SHARES_CACHE_ID, "ALL", dtypes)
+
+    if df is None:
+        return None
+
+    return df
+
+
+def _load_all_shares() -> pd.DataFrame:
+    """Load the (cached) shares of all projects, workloads, and metrics."""
+    if (cached_df := _load_cached_shares()) is not None:
+        print("Using cached data for significant alternatives share plot.")
+        return cached_df
+
+    table_rows = []
+
+    for cs in get_loaded_paper_config().get_all_case_studies():
+        print(f"Processing {cs.project_name}")
+        if cs.project_name not in _PROJECT_WORKLOADS:
+            print(
+                f"Skipping {cs.project_name} as it is not "
+                f"an active HV subject system"
+            )
+            continue
+        cs_df = aggregate_data_for_cs(cs, None)
+        if cs_df.empty:
+            print(f"No data for {cs.project_name}, skipping.")
+            continue
+
+        cs_df = filter_baseline_rows(cs_df)
+
+        cs_df["significant"] = cs_df["significance"].apply(
+            lambda x: 1 if x.pvalue < 0.05 else 0
+        )
+
+        # The same opportunity occurs multiple times (with the same
+        # variations) for multiple execution settings, i.e., combinations of
+        # binary/workload, metric, and configuration. We want separate
+        # rows/statistics for each setting, so we group by these and the
+        # configuration opportunity and calculate the share of significant
+        # differences for each group.
+        cs_df = (
+            cs_df.groupby(
+                ["binary-wl", "metric", "config_id", "config_opportunity"]
+            )
+            .agg(
+                total_variations=pd.NamedAgg(
+                    column="variation", aggfunc="count"
+                ),
+                significant_variations=pd.NamedAgg(
+                    column="significant", aggfunc="sum"
+                ),
+            )
+            .reset_index()
+        )
+
+        # Convert to table rows
+        cs_df["share"] = (
+            cs_df["significant_variations"] / cs_df["total_variations"]
+        )
+        cs_df["project"] = cs.project_name
+
+        table_rows.extend(cs_df[_SHARE_COLUMNS].to_dict("records"))
+
+    df = pd.DataFrame.from_records(table_rows, columns=_SHARE_COLUMNS)
+    df["config_id"] = df["config_id"].astype(int)
+
+    # Cache DF
+    cache_dataframe(_SHARES_CACHE_ID, "ALL", df)
+
+    return df
+
+
+def load_significant_shares(
+    projects: str | None = None,
+    metrics: str | None = None,
+    workloads: str | None = None,
+) -> pd.DataFrame:
+    """
+    Load the shares of significant alternatives.
+
+    Each row is one configuration opportunity in one execution setting (i.e.,
+    workload, metric, and configuration) of a project. Its share is the fraction
+    of the alternatives that differ significantly from the baseline in this
+    setting (p < 0.05).
+
+    The filters are applied after loading, so that the cache always contains
+    the complete data.
+
+    Args:
+        projects: comma-separated names of the projects to include
+        metrics: comma-separated metrics to include
+        workloads: comma-separated (parts of) workload names to include
+    """
+    df = _load_all_shares()
+
+    if projects:
+        df = df[df["project"].isin(projects.split(","))]
+    if metrics:
+        df = df[df["metric"].isin(metrics.split(","))]
+    if workloads:
+        selected_workloads = workloads.split(",")
+        df = df[
+            df["binary-wl"]
+            .map(lambda x: any(wl in x for wl in selected_workloads))
+            .astype(bool)
+        ]
+
+    return df.reset_index(drop=True)
+
 
 class SignificantAlternativesSharePlot(
     Plot, plot_name="hc_significant_alts_share_plot"
 ):
-    """Plot the density of significant differences across all comparisons."""
+    """
+    Plot the density of the shares of significant alternatives.
+
+    One data point is the share for one configuration opportunity in one
+    execution setting, see ``load_significant_shares``.
+    """
 
     def calc_missing_revisions(
         self,
@@ -65,118 +202,13 @@ class SignificantAlternativesSharePlot(
 
         return pd.DataFrame.from_records(table_rows)
 
-    @staticmethod
-    def _load_cached_data():
-        dtypes = {
-            "project": "str",
-            "binary-wl": "str",
-            "metric": "str",
-            "config_opportunity": "str",
-            "share": "float",
-        }
-        df = load_cached_df_or_none("HC-SIG-PLOT", "ALL", dtypes)
-
-        if df is None:
-            return None
-
-        return df
-
-    def load_data(self):
+    def load_data(self) -> pd.DataFrame:
         """Load the data for the plot."""
-        case_studies = self.plot_kwargs.get("case_study", None)
-
-        if not case_studies:
-            case_studies = get_loaded_paper_config().get_all_case_studies()
-
-        if self.plot_kwargs["case_studies"]:
-            selected_case_studies = self.plot_kwargs["case_studies"].split(",")
-            case_studies = [
-                cs
-                for cs in case_studies
-                if cs.project_name in selected_case_studies
-            ]
-
-        table_rows = []
-
-        if (cached_df := self._load_cached_data()) is not None:
-            print("Using cached data for significant alternatives share plot.")
-            return cached_df
-
-        for cs in case_studies:
-            print(f"Processing {cs.project_name}")
-            if cs.project_name not in _PROJECT_WORKLOADS:
-                print(
-                    f"Skipping {cs.project_name} as it is not "
-                    f"an active HV subject system"
-                )
-                continue
-            cs_df = aggregate_data_for_cs(cs, None)
-            if cs_df.empty:
-                print(f"No data for {cs.project_name}, skipping.")
-                continue
-
-            cs_df = filter_baseline_rows(cs_df)
-
-            # Filter based on selected workloads and metrics
-            if self.plot_kwargs["workload"]:
-                selected_workloads = self.plot_kwargs["workload"].split(",")
-                cs_df = cs_df[
-                    cs_df["binary-wl"].apply(
-                        lambda x: any(wl in x for wl in selected_workloads)
-                    )
-                ]
-
-            if self.plot_kwargs["metrics"]:
-                selected_metrics = self.plot_kwargs["metrics"].split(",")
-                cs_df = cs_df[cs_df["metric"].isin(selected_metrics)]
-
-            cs_df["significant"] = cs_df["significance"].apply(
-                lambda x: 1 if x.pvalue < 0.05 else 0
-            )
-
-            # The same opportunity occurs multiple times (with the same
-            # variations) for multiple combinations of binary and workload.
-            # We want separate rows/statistics for each workload/metric
-            # combination, so we group by these and the configuration
-            # opportunity and calculate the share of significant
-            # differences for each group.
-            cs_df = (
-                cs_df.groupby(["binary-wl", "metric", "config_opportunity"])
-                .agg(
-                    total_variations=pd.NamedAgg(
-                        column="variation", aggfunc="count"
-                    ),
-                    significant_variations=pd.NamedAgg(
-                        column="significant", aggfunc="sum"
-                    ),
-                )
-                .reset_index()
-            )
-
-            # Convert to table rows
-            cs_df["share"] = (
-                cs_df["significant_variations"] / cs_df["total_variations"]
-            )
-            cs_df["project"] = cs.project_name
-
-            table_rows.extend(
-                cs_df[
-                    [
-                        "project",
-                        "binary-wl",
-                        "metric",
-                        "config_opportunity",
-                        "share",
-                    ]
-                ].to_dict("records")
-            )
-
-        df = pd.DataFrame.from_records(table_rows)
-
-        # Cache DF
-        cache_dataframe("HC-SIG-PLOT", "ALL", df)
-
-        return df
+        return load_significant_shares(
+            self.plot_kwargs["case_studies"],
+            self.plot_kwargs["metrics"],
+            self.plot_kwargs["workload"],
+        )
 
     def _add_axis_formatting(self, ax: plt.Axes) -> None:
 
