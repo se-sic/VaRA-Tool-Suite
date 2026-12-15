@@ -326,7 +326,7 @@ class HCEffectClassificationTable(Table, table_name="hc_effect_classification"):
             r"few to establish a consistent direction. The total number "
             r"of opportunities comprises all defined opportunities, "
             r"including those without measurements (e.g., due to failed "
-            r"testsuites or crashed during measurement)." + shares_caption,
+            r"testsuites or crashed during benchmarking)." + shares_caption,
         )
 
         if show_shares:
@@ -378,7 +378,10 @@ class HCEffectClassificationTable(Table, table_name="hc_effect_classification"):
         styles: list[dict[str, tp.Any]] = [
             {"selector": "", "props": _HTML_TABLE_CSS},
             {"selector": "caption", "props": _HTML_CAPTION_CSS},
-            {"selector": "th, td", "props": "padding: 0.25em 0.6em;"},
+            {
+                "selector": "th, td",
+                "props": "padding: 0.25em 0.6em; white-space: nowrap;",
+            },
             {
                 "selector": "thead tr:first-child th",
                 "props": "border-top: 2px solid #333;",
