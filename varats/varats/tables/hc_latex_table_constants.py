@@ -129,6 +129,16 @@ def html_table_styles(
     return styles
 
 
+def format_html_count_with_share(count: int, share: float) -> str:
+    """Format a count and its share such that both align across rows."""
+    if pd.isna(share):
+        return str(count)
+    percentage = f"({share * 100:.1f}%)"
+    # Pad with figure spaces, which are as wide as a (tabular) digit
+    padding = "\u2007" * (len("(100.0%)") - len(percentage))
+    return f"{count} {padding}{percentage}"
+
+
 def get_project_display_name(project_name: str) -> str:
     """Returns the plain display name of a project for non-LaTeX output."""
     return CS_DISPLAY_NAMES.get(project_name, project_name)

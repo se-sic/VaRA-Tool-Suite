@@ -19,6 +19,7 @@ from varats.table.table_utils import (
 )
 from varats.table.tables import TableFormat, TableGenerator
 from varats.tables.hc_latex_table_constants import (
+    format_html_count_with_share,
     format_latex_percent,
     get_project_display_name,
     get_project_domain,
@@ -199,16 +200,6 @@ def _insert_share_columns(
     return pd.DataFrame(columns)
 
 
-def _format_html_cell(count: int, share: float) -> str:
-    """Format a count and its share such that both align across rows."""
-    if pd.isna(share):
-        return str(count)
-    percentage = f"({share * 100:.1f}%)"
-    # Pad with figure spaces, which are as wide as a (tabular) digit
-    padding = "\u2007" * (len("(100.0%)") - len(percentage))
-    return f"{count} {padding}{percentage}"
-
-
 class HCEffectClassificationTable(Table, table_name="hc_effect_classification"):
     """
     Overview of the classification of effects of hidden configurability.
@@ -349,7 +340,7 @@ class HCEffectClassificationTable(Table, table_name="hc_effect_classification"):
             df = df.astype(object)
             for col in shares.columns:
                 df[col] = [
-                    _format_html_cell(count, share)
+                    format_html_count_with_share(count, share)
                     for count, share in zip(df[col], shares[col])
                 ]
 
