@@ -223,6 +223,14 @@ class HiddenVariabilityOverviewTableGenerator(
         ]
 
 
+# Workloads measured in addition to the ones defined in _PROJECT_WORKLOADS.
+# The libzmq results contain "bench-inproc-thr" (without a message size), for
+# which only wall clock time and max resident size are recorded.
+_ADDITIONAL_WORKLOADS: dict[str, list[str]] = {
+    "libzmq": ["bench-inproc-thr"],
+}
+
+
 def _num_metrics_for_workload(project_name: str, workload: str) -> int:
     """Number of performance metrics measured for a workload of a project."""
     if project_name == "duckdb":
@@ -233,7 +241,7 @@ def _num_metrics_for_workload(project_name: str, workload: str) -> int:
 
     if project_name == "libzmq":
         # The libzmq benchmarks additionally report benchmark-specific metrics
-        if workload.startswith(("bench-inproc-lat", "bench-inproc-thr")):
+        if workload.startswith(("bench-inproc-lat-", "bench-inproc-thr-")):
             # latency or throughput_mb
             num_metrics += 1
         elif workload == "bench-radix-tree":
@@ -255,7 +263,9 @@ def _num_settings(cs: CaseStudy) -> int:
         # Just the default configuration
         num_configs = 1
 
-    workloads = _PROJECT_WORKLOADS.get(cs.project_name, [])
+    workloads = _PROJECT_WORKLOADS.get(
+        cs.project_name, []
+    ) + _ADDITIONAL_WORKLOADS.get(cs.project_name, [])
 
     return num_configs * sum(
         _num_metrics_for_workload(cs.project_name, wl) for wl in workloads

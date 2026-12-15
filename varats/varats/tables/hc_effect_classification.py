@@ -19,6 +19,7 @@ from varats.table.table_utils import (
 )
 from varats.table.tables import TableFormat, TableGenerator
 from varats.tables.hc_latex_table_constants import (
+    format_latex_percent,
     get_project_display_name,
     get_project_domain,
     reformat_project_column,
@@ -40,6 +41,9 @@ ALTERNATIVES = "Alternatives"
 # Label of the row summing up all subject systems
 TOTAL = "Total"
 
+# Suffix of the columns containing the relative share of a category
+SHARE_SUFFIX = " %"
+
 # Minimum number of significant impacts required to consider an opportunity
 # or alternative as always positive/negative
 MIN_IMPACTS_FOR_TREND = 3
@@ -56,9 +60,9 @@ _HTML_CAPTION_CSS = (
 )
 
 
-def _html_caption() -> str:
+def _html_caption(show_shares: bool) -> str:
     """Caption of the HTML table, including a legend of the categories."""
-    return (
+    caption = (
         "<b>Classification of the effects of configuration opportunities and "
         "configuration alternatives per subject system.</b> "
         "&Sigma;: total number; "
@@ -71,8 +75,17 @@ def _html_caption() -> str:
         "opportunities/alternatives, i.e., those whose significant effects "
         "point in both directions or are too few to establish a consistent "
         "direction. The total number of opportunities comprises all defined "
-        "opportunities, including those without measurements."
+        "opportunities, including those without measurements (e.g., due to"
+        " failed testsuites or crashed during benchmarking)."
     )
+    if show_shares:
+        caption += (
+            " Shares in parentheses are relative to the respective total "
+            "number (&Sigma;). As this includes opportunities without "
+            "measurements, the shares of opportunities do not necessarily "
+            "add up to 100%."
+        )
+    return caption
 
 
 def _classify(sig_data: pd.DataFrame) -> str:
@@ -164,6 +177,48 @@ def _count_categories(classification: pd.DataFrame) -> dict[str, int]:
     return result
 
 
+def _compute_shares(counts: pd.DataFrame) -> pd.DataFrame:
+    """
+    Compute the share of each category relative to the total of its group.
+
+    Returns:
+        dataframe with the same index as ``counts`` and one column per group
+        and category; shares are nan if the total of the group is 0
+    """
+    shares = {}
+    for group in (OPPORTUNITIES, ALTERNATIVES):
+        total = counts[(group, "total")]
+        for cat in CATEGORIES:
+            shares[(group, cat)] = counts[(group, cat)] / total.where(total > 0)
+    return pd.DataFrame(shares)
+
+
+def _insert_share_columns(
+    counts: pd.DataFrame,
+    shares: pd.DataFrame,
+    format_share: tp.Callable[[float], tp.Any],
+) -> pd.DataFrame:
+    """Insert a column with the formatted shares after each category column."""
+    columns = {}
+    for group, key in counts.columns:
+        columns[(group, key)] = counts[(group, key)]
+        if key in CATEGORIES:
+            columns[(group, key + SHARE_SUFFIX)] = shares[(group, key)].map(
+                format_share
+            )
+    return pd.DataFrame(columns)
+
+
+def _format_html_cell(count: int, share: float) -> str:
+    """Format a count and its share such that both align across rows."""
+    if pd.isna(share):
+        return str(count)
+    percentage = f"({share * 100:.1f}%)"
+    # Pad with figure spaces, which are as wide as a (tabular) digit
+    padding = "\u2007" * (len("(100.0%)") - len(percentage))
+    return f"{count} {padding}{percentage}"
+
+
 class HCEffectClassificationTable(Table, table_name="hc_effect_classification"):
     """
     Overview of the classification of effects of hidden configurability.
@@ -177,6 +232,9 @@ class HCEffectClassificationTable(Table, table_name="hc_effect_classification"):
     In addition, we report the total number of opportunities (as defined by
     the patches of each project) and alternatives and, unless disabled with
     ``--no-total``, a total row summing up all subject systems.
+
+    With ``--show-shares``, the number of opportunities/alternatives in each
+    category is accompanied by its share relative to the total number.
     """
 
     @staticmethod
@@ -219,8 +277,30 @@ class HCEffectClassificationTable(Table, table_name="hc_effect_classification"):
         df: pd.DataFrame,
         table_format: TableFormat,
         show_total: bool,
+        show_shares: bool,
         wrap_table: bool,
     ) -> str:
+        group_format = "r" * (1 + len(CATEGORIES))
+        shares_caption = ""
+        if show_shares:
+            df = _insert_share_columns(
+                df,
+                _compute_shares(df),
+                lambda share: (
+                    ""
+                    if pd.isna(share)
+                    else f"({format_latex_percent(share, '.1f')})"
+                ),
+            )
+            # Count and share are separated by a normal space
+            group_format = "r" + r"r@{\ }r" * len(CATEGORIES)
+            shares_caption = (
+                r" Shares in parentheses are relative to the respective total "
+                r"number ($\Sigma$). As this includes opportunities without "
+                r"measurements, the shares of opportunities do not "
+                r"necessarily add up to 100\,\%."
+            )
+
         df = reformat_project_column(df)
         df = df.rename(columns={"total": r"$\Sigma$"}, level=1)
         df.index.name = None
@@ -231,7 +311,7 @@ class HCEffectClassificationTable(Table, table_name="hc_effect_classification"):
             table_format,
             hrules=True,
             multicol_align="c",
-            column_format="l" + "r" * len(df.columns),
+            column_format="l" + group_format * 2,
             label="tab:hc_effect_classification",
             caption=r"Classification of the effects of configuration "
             r"opportunities and configuration alternatives per subject "
@@ -245,15 +325,25 @@ class HCEffectClassificationTable(Table, table_name="hc_effect_classification"):
             r"significant effects point in both directions or are too "
             r"few to establish a consistent direction. The total number "
             r"of opportunities comprises all defined opportunities, "
-            r"including those without measurements.",
+            r"including those without measurements (e.g., due to failed "
+            r"testsuites or crashed during measurement)." + shares_caption,
         )
+
+        if show_shares:
+            # Let the category names span the count and share columns
+            for cat in CATEGORIES:
+                table = table.replace(
+                    f"& {cat} & {cat}{SHARE_SUFFIX} ",
+                    rf"& \multicolumn{{2}}{{c}}{{{cat}}} ",
+                )
 
         if show_total:
             # Separate the total row from the subject systems
             table = table.replace("\nTotal &", "\n\\midrule\nTotal &", 1)
         if wrap_table:
-            # Wrap only after the post-processing above
-            table = wrap_table_in_latex_document(table)
+            # Wrap only after the post-processing above. With shares, the table
+            # is too wide for portrait mode.
+            table = wrap_table_in_latex_document(table, landscape=show_shares)
         return table
 
     @staticmethod
@@ -261,8 +351,18 @@ class HCEffectClassificationTable(Table, table_name="hc_effect_classification"):
         df: pd.DataFrame,
         table_format: TableFormat,
         show_total: bool,
+        show_shares: bool,
         wrap_table: bool,
     ) -> str:
+        if show_shares:
+            shares = _compute_shares(df)
+            df = df.astype(object)
+            for col in shares.columns:
+                df[col] = [
+                    _format_html_cell(count, share)
+                    for count, share in zip(df[col], shares[col])
+                ]
+
         projects = [p for p in df.index if p != TOTAL]
         domains = {p: get_project_domain(p) for p in projects}
         df = df.rename(columns={"total": "\u03a3"}, level=1)
@@ -327,7 +427,7 @@ class HCEffectClassificationTable(Table, table_name="hc_effect_classification"):
         style = (
             df.style.set_uuid("hc_effect_classification")
             .set_table_styles(styles)
-            .set_caption(_html_caption())
+            .set_caption(_html_caption(show_shares))
         )
         return dataframe_to_table(
             df, table_format, style=style, doctype_html=wrap_table
@@ -341,11 +441,21 @@ class HCEffectClassificationTable(Table, table_name="hc_effect_classification"):
         show_total = not self.table_kwargs.get("no_total", False)
         if show_total:
             df.loc[TOTAL] = df.sum()
+        show_shares = self.table_kwargs.get("show_shares", False)
 
         if table_format.is_latex():
-            return self._to_latex(df, table_format, show_total, wrap_table)
+            return self._to_latex(
+                df, table_format, show_total, show_shares, wrap_table
+            )
         if table_format.is_html():
-            return self._to_html(df, table_format, show_total, wrap_table)
+            return self._to_html(
+                df, table_format, show_total, show_shares, wrap_table
+            )
+
+        if show_shares:
+            df = _insert_share_columns(
+                df, _compute_shares(df), lambda share: round(share * 100, 1)
+            )
 
         # Flatten the column multi-index for other (plain-text) formats
         df.columns = [
@@ -365,6 +475,13 @@ class HCEffectClassificationTableGenerator(
             is_flag=True,
             default=False,
             help="Do not add a total row summing up all subject systems.",
+        ),
+        make_cli_option(
+            "--show-shares",
+            is_flag=True,
+            default=False,
+            help="Show the share relative to the total number next to the "
+            "number of opportunities/alternatives in each category.",
         ),
     ],
 ):
