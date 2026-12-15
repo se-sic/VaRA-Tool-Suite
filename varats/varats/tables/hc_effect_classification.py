@@ -22,6 +22,7 @@ from varats.tables.hc_latex_table_constants import (
     format_latex_percent,
     get_project_display_name,
     get_project_domain,
+    html_table_styles,
     reformat_project_column,
     sort_df_by_project_domains,
 )
@@ -47,17 +48,6 @@ SHARE_SUFFIX = " %"
 # Minimum number of significant impacts required to consider an opportunity
 # or alternative as always positive/negative
 MIN_IMPACTS_FOR_TREND = 3
-
-
-_HTML_TABLE_CSS = (
-    "border-collapse: collapse; "
-    "font-family: -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif; "
-    "font-size: 0.9rem; margin: 1em 0;"
-)
-_HTML_CAPTION_CSS = (
-    "caption-side: top; text-align: left; max-width: 52em; "
-    "padding-bottom: 0.75em; line-height: 1.4;"
-)
 
 
 def _html_caption(show_shares: bool) -> str:
@@ -375,57 +365,10 @@ class HCEffectClassificationTable(Table, table_name="hc_effect_classification"):
             df.columns.get_loc((group, "\u03a3"))
             for group in (OPPORTUNITIES, ALTERNATIVES)
         ]
-        styles: list[dict[str, tp.Any]] = [
-            {"selector": "", "props": _HTML_TABLE_CSS},
-            {"selector": "caption", "props": _HTML_CAPTION_CSS},
-            {
-                "selector": "th, td",
-                "props": "padding: 0.25em 0.6em; white-space: nowrap;",
-            },
-            {
-                "selector": "thead tr:first-child th",
-                "props": "border-top: 2px solid #333;",
-            },
-            {
-                "selector": "thead tr:last-child th",
-                "props": "border-bottom: 1px solid #333;",
-            },
-            {"selector": "th.col_heading", "props": "text-align: center;"},
-            {"selector": "th.row_heading", "props": "text-align: left;"},
-            {
-                "selector": "td",
-                "props": "text-align: right; "
-                "font-variant-numeric: tabular-nums;",
-            },
-            # Domain column (header and cells) is text, not numbers
-            {
-                "selector": "td.col0, th.col_heading.col0",
-                "props": "text-align: left;",
-            },
-            {
-                "selector": "tbody tr:nth-child(even)",
-                "props": "background-color: #f4f4f4;",
-            },
-            {
-                "selector": "tbody tr:last-child th, tbody tr:last-child td",
-                "props": "border-bottom: 2px solid #333;",
-            },
-        ]
-        for col in group_starts:
-            styles.append(
-                {
-                    "selector": f".col{col}",
-                    "props": "border-left: 1px solid #999;",
-                }
-            )
-        if show_total:
-            total_row = len(df.index) - 1
-            styles.append(
-                {
-                    "selector": f"th.row{total_row}, td.row{total_row}",
-                    "props": "font-weight: bold; border-top: 1px solid #333;",
-                }
-            )
+        styles = html_table_styles(
+            group_starts,
+            total_row=len(df.index) - 1 if show_total else None,
+        )
 
         style = (
             df.style.set_uuid("hc_effect_classification")

@@ -1,4 +1,4 @@
-"""LaTeX formatting helpers shared by the hidden configurability tables."""
+"""Formatting helpers shared by the hidden configurability tables."""
 
 import typing as tp
 
@@ -54,6 +54,79 @@ def add_latex_total_rule(table: str) -> str:
     return table.replace(
         f"\n{TOTAL_LABEL} &", f"\n\\midrule\n{TOTAL_LABEL} &", 1
     )
+
+
+_HTML_TABLE_CSS = (
+    "border-collapse: collapse; "
+    "font-family: -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif; "
+    "font-size: 0.9rem; margin: 1em 0;"
+)
+_HTML_CAPTION_CSS = (
+    "caption-side: top; text-align: left; max-width: 52em; "
+    "padding-bottom: 0.75em; line-height: 1.4;"
+)
+
+
+def html_table_styles(
+    group_starts: tp.Iterable[int], total_row: int | None = None
+) -> list[dict[str, tp.Any]]:
+    """
+    Styles for HTML tables with project names as index.
+
+    The first column is expected to contain text (the domain of the projects),
+    all others numbers.
+
+    Args:
+        group_starts: positions of the columns preceded by a vertical separator
+        total_row: position of the total row, if there is one
+    """
+    styles: list[dict[str, tp.Any]] = [
+        {"selector": "", "props": _HTML_TABLE_CSS},
+        {"selector": "caption", "props": _HTML_CAPTION_CSS},
+        {
+            "selector": "th, td",
+            "props": "padding: 0.25em 0.6em; white-space: nowrap;",
+        },
+        {
+            "selector": "thead tr:first-child th",
+            "props": "border-top: 2px solid #333;",
+        },
+        {
+            "selector": "thead tr:last-child th",
+            "props": "border-bottom: 1px solid #333;",
+        },
+        {"selector": "th.col_heading", "props": "text-align: center;"},
+        {"selector": "th.row_heading", "props": "text-align: left;"},
+        {
+            "selector": "td",
+            "props": "text-align: right; font-variant-numeric: tabular-nums;",
+        },
+        # Domain column (header and cells) is text, not numbers
+        {
+            "selector": "td.col0, th.col_heading.col0",
+            "props": "text-align: left;",
+        },
+        {
+            "selector": "tbody tr:nth-child(even)",
+            "props": "background-color: #f4f4f4;",
+        },
+        {
+            "selector": "tbody tr:last-child th, tbody tr:last-child td",
+            "props": "border-bottom: 2px solid #333;",
+        },
+    ]
+    styles.extend(
+        {"selector": f".col{col}", "props": "border-left: 1px solid #999;"}
+        for col in group_starts
+    )
+    if total_row is not None:
+        styles.append(
+            {
+                "selector": f"th.row{total_row}, td.row{total_row}",
+                "props": "font-weight: bold; border-top: 1px solid #333;",
+            }
+        )
+    return styles
 
 
 def get_project_display_name(project_name: str) -> str:
