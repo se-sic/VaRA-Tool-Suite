@@ -14,6 +14,18 @@ from varats.plot.plots import PlotGenerator
 from varats.utils.exceptions import UnsupportedOperation
 from varats.utils.git_util import FullCommitHash
 
+# Shown HWM values with their colours, using the colour-blind safe Okabe-Ito
+# palette. The default value is black so that it stands out.
+# See https://jfly.uni-koeln.de/color/
+_HWM_COLORS = {
+    100: "#56B4E9",  # sky blue
+    200: "#0072B2",  # blue
+    500: "#E69F00",  # orange
+    1000: "#000000",  # black
+    1024: "#009E73",  # bluish green
+    1500: "#CC79A7",  # reddish purple
+}
+
 
 class LibZQMBenchmarkPlot(Plot, plot_name="libzmq_benchmark"):
     """Benchmark plot for libzmq."""
@@ -79,7 +91,7 @@ class LibZQMBenchmarkPlot(Plot, plot_name="libzmq_benchmark"):
         plt.figure(figsize=(6.4, 4.8 * 0.75))
 
         for hwm in hwms:
-            if hwm not in [100, 200, 500, 1000, 1024, 1500]:
+            if hwm not in _HWM_COLORS:
                 continue
             message_data = benchmark_data[
                 benchmark_data['hwm'] == hwm
@@ -89,6 +101,7 @@ class LibZQMBenchmarkPlot(Plot, plot_name="libzmq_benchmark"):
                     message_data['message_size'],
                     message_data['throughput_mb'],
                     label=f'{int(hwm)} (Default)',
+                    color=_HWM_COLORS[hwm],
                     marker='*',
                     zorder=10,
                     s=125,
@@ -98,6 +111,7 @@ class LibZQMBenchmarkPlot(Plot, plot_name="libzmq_benchmark"):
                 message_data['message_size'],
                 message_data['throughput_mb'],
                 label=f'{int(hwm)}',
+                color=_HWM_COLORS[hwm],
                 zorder=1,
                 s=125,
             )
